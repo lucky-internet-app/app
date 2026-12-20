@@ -16,6 +16,7 @@ import 'package:fl_clash/views/config/general.dart';
 import 'package:fl_clash/views/hotkey.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -69,6 +70,7 @@ class _ToolViewState extends ConsumerState<ToolsView> {
         items: const [
           _LuckyAccountItem(),
           _LuckyStoreItem(),
+          _LuckyReferralItem(),
           _LuckyNewsItem(),
           _LuckyDiagnosticsItem(),
         ],
@@ -401,6 +403,50 @@ class _LuckyStoreItem extends ConsumerWidget {
         } else {
           unawaited(BaseNavigator.push(context, const LuckyAccountView()));
         }
+      },
+    );
+  }
+}
+
+class _LuckyReferralItem extends StatelessWidget {
+  const _LuckyReferralItem();
+
+  @override
+  Widget build(BuildContext context) {
+    final api = LuckyApiClient.instance;
+    return ValueListenableBuilder<LuckyAccountSnapshot?>(
+      valueListenable: api.snapshotNotifier,
+      builder: (context, snap, _) {
+        final refInfo = snap?.referral;
+        final percent = refInfo?.firstLevelPercent ?? 25;
+        final subtitle = refInfo != null
+            ? 'Приглашено: ${refInfo.invited} · Заработано: ${refInfo.earned?.format() ?? '0 ₽'}'
+            : 'Получайте $percent% с оплат друзей на баланс';
+        return ListItem(
+          leading: const GlyphIcon(AppGlyphs.sparkle),
+          title: Text('Пригласить друга · $percent%'),
+          subtitle: Text(subtitle),
+          trailing: refInfo != null
+              ? IconButton(
+                  tooltip: 'Скопировать реферальную ссылку',
+                  icon: const GlyphIcon(AppGlyphs.copy),
+                  onPressed: () async {
+                    await Clipboard.setData(
+                      ClipboardData(text: refInfo.botLink ?? refInfo.siteLink),
+                    );
+                    if (context.mounted) {
+                      context.showNotifier(
+                        'Реферальная ссылка скопирована',
+                        level: MessageLevel.success,
+                      );
+                    }
+                  },
+                )
+              : const GlyphIcon(AppGlyphs.chevronForward),
+          onTap: () => unawaited(
+            BaseNavigator.push(context, const LuckyAccountView()),
+          ),
+        );
       },
     );
   }

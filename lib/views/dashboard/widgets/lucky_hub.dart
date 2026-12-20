@@ -36,7 +36,7 @@ class _LuckyDashboardHubState extends ConsumerState<LuckyDashboardHub> {
     super.initState();
     if (!_snapshotBootstrapped) {
       _snapshotBootstrapped = true;
-      unawaited(LuckyApiClient.instance.refreshSnapshot());
+      unawaited(LuckyApiClient.instance.refreshSnapshot(includeReferral: true));
     }
     if (!_newsBootstrapped) {
       _newsBootstrapped = true;

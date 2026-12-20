@@ -44,6 +44,7 @@ class _LuckyAccountViewState extends ConsumerState<LuckyAccountView> {
   LuckyTrialInfo _trial = const LuckyTrialInfo(available: false);
   LuckyReferralInfo? _referral;
   final Map<String, List<LuckyDevice>> _devicesBySub = {};
+  final Set<String> _expandedDeviceSubs = {};
 
   late final ProfilesAction _profilesAction;
   LuckyTelegramAuth? _pendingTelegram;
@@ -947,34 +948,15 @@ class _LuckyAccountViewState extends ConsumerState<LuckyAccountView> {
                 ),
             ],
           ),
-        for (final sub in _subscriptions)
-          if ((_devicesBySub[sub.id] ?? const []).isNotEmpty) ...[
-            const SizedBox(height: 16),
-            generateSection(
-              title: 'Устройства (${_devicesBySub[sub.id]!.length})',
-              items: [
-                for (final dev in _devicesBySub[sub.id]!)
-                  ListItem(
-                    leading: const GlyphIcon(AppGlyphs.devices),
-                    title: Text(dev.label),
-                    subtitle: Text(
-                      dev.hwid,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    trailing: IconButton(
-                      tooltip: 'Отвязать устройство',
-                      icon: const GlyphIcon(AppGlyphs.delete),
-                      onPressed: _busy ? null : () => _removeDevice(sub.id, dev),
-                    ),
-                  ),
-              ],
-            ),
-          ],
         if (_referral != null) ...[
           const SizedBox(height: 16),
           _buildReferralSection(context, _referral!),
         ],
+        for (final sub in _subscriptions)
+          if ((_devicesBySub[sub.id] ?? const []).isNotEmpty) ...[
+            const SizedBox(height: 16),
+            _buildDevicesSection(sub.id, _devicesBySub[sub.id]!),
+          ],
         const SizedBox(height: 16),
         generateSection(
           title: 'Промокод',
@@ -1046,6 +1028,55 @@ class _LuckyAccountViewState extends ConsumerState<LuckyAccountView> {
             ),
           ],
         ),
+      ],
+    );
+  }
+
+  Widget _buildDevicesSection(String subId, List<LuckyDevice> devices) {
+    final expanded = _expandedDeviceSubs.contains(subId);
+    const previewLimit = 3;
+    final hasMore = devices.length > previewLimit;
+    final visible = (!hasMore || expanded)
+        ? devices
+        : devices.take(previewLimit).toList();
+    return generateSection(
+      title: 'Устройства (${devices.length})',
+      items: [
+        for (final dev in visible)
+          ListItem(
+            leading: const GlyphIcon(AppGlyphs.devices),
+            title: Text(dev.label),
+            subtitle: Text(
+              dev.hwid,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            trailing: IconButton(
+              tooltip: 'Отвязать устройство',
+              icon: const GlyphIcon(AppGlyphs.delete),
+              onPressed: _busy ? null : () => _removeDevice(subId, dev),
+            ),
+          ),
+        if (hasMore)
+          ListItem(
+            leading: GlyphIcon(
+              expanded ? AppGlyphs.chevronUp : AppGlyphs.chevronDown,
+            ),
+            title: Text(
+              expanded
+                  ? 'Свернуть список'
+                  : 'Показать все устройства (${devices.length})',
+            ),
+            onTap: () {
+              setState(() {
+                if (expanded) {
+                  _expandedDeviceSubs.remove(subId);
+                } else {
+                  _expandedDeviceSubs.add(subId);
+                }
+              });
+            },
+          ),
       ],
     );
   }
