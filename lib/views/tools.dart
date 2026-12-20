@@ -5,7 +5,10 @@ import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/l10n/l10n.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
+import 'package:fl_clash/services/lucky_api.dart';
+import 'package:fl_clash/services/lucky_diagnostics.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
+import 'package:fl_clash/ui/ui.dart';
 import 'package:fl_clash/views/about.dart';
 import 'package:fl_clash/views/access.dart';
 import 'package:fl_clash/views/backup_and_restore.dart';
@@ -21,6 +24,7 @@ import 'config/custom_resources.dart';
 import 'developer.dart';
 import 'disclaimer.dart';
 import 'lucky_account.dart';
+import 'lucky_store.dart';
 import 'theme.dart';
 
 class ToolsView extends ConsumerStatefulWidget {
@@ -31,89 +35,44 @@ class ToolsView extends ConsumerStatefulWidget {
 }
 
 class _ToolViewState extends ConsumerState<ToolsView> {
-  Widget _buildNavigationMenuItem(NavigationItem navigationItem) {
-    return ListItem.open(
-      leading: GlyphIcon(navigationItem.glyph),
-      title: Text(navigationItem.label.label),
-      widget: navigationItem.builder(context),
-      forceFull: navigationItem.modes.contains(NavigationItemMode.moreFull),
-    );
-  }
-
-  Widget _getOtherList(bool enableDeveloperMode, {required bool simple}) {
+  Widget _getOtherList({required bool simple}) {
     return generateSection(
       title: context.appLocalizations.other,
       items: [
-        if (!simple) const _DisclaimerItem(),
-        if (enableDeveloperMode && !simple) const _DeveloperItem(),
         const _InfoItem(),
+        if (!simple) const _DisclaimerItem(),
       ],
     );
   }
 
   Widget _getSettingList({required bool simple}) {
     final appLocalizations = context.appLocalizations;
-    if (simple) {
-      return generateSection(
-        title: appLocalizations.settings,
-        items: const [_LocaleItem(), _ThemeItem(), _GeneralItem()],
-      );
-    }
     return generateSection(
       title: appLocalizations.settings,
       items: [
         const _LocaleItem(),
         const _ThemeItem(),
-        const _BackupItem(),
-        if (system.isDesktop) const _HotkeyItem(),
-        if (system.isAndroid) const _AccessItem(),
-        const _AdvancedConfigItem(),
-        const _CustomResourcesItem(),
         const _GeneralItem(),
+        if (system.isAndroid && !simple) const _AccessItem(),
+        if (!simple) const _AdvancedToolsEntryItem(),
       ],
-      footer: [
-        if (system.isAndroid) appLocalizations.accessControlDesc,
-        appLocalizations.advancedConfigDesc,
-        appLocalizations.customProfileResourcesDesc,
-      ].join('\n'),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final developerMode = ref.watch(
-      appSettingProvider.select((state) => state.developerMode),
-    );
     final simple = ref.watch(simpleModeProvider);
     final items = [
       generateSection(
         title: 'Lucky Internet',
-        items: const [_LuckyAccountItem()],
-      ),
-      Consumer(
-        builder: (_, ref, _) {
-          final state = ref.watch(moreToolsSelectorStateProvider);
-          final controller = ref.watch(
-            patchClashConfigProvider.select(
-              (state) => state.externalController,
-            ),
-          );
-          if (state.navigationItems.isEmpty) {
-            return Container();
-          }
-          return generateSection(
-            items: [
-              for (final item in state.navigationItems) ...[
-                _buildNavigationMenuItem(item),
-                if (item.label == PageLabel.resources && controller.isNotEmpty)
-                  const _DashboardItem(),
-              ],
-            ],
-          );
-        },
+        items: const [
+          _LuckyAccountItem(),
+          _LuckyStoreItem(),
+          _LuckyDiagnosticsItem(),
+        ],
       ),
       _getSettingList(simple: simple),
-      _getOtherList(developerMode, simple: simple),
+      _getOtherList(simple: simple),
     ];
     return CommonScaffold(
       title: context.appLocalizations.tools,
@@ -128,6 +87,90 @@ class _ToolViewState extends ConsumerState<ToolsView> {
             top: context.sectionsTopPadding,
             bottom: 20 + context.bottomInset,
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _AdvancedToolsEntryItem extends StatelessWidget {
+  const _AdvancedToolsEntryItem();
+
+  @override
+  Widget build(BuildContext context) {
+    return ListItem.open(
+      leading: const GlyphIcon(AppGlyphs.wrench),
+      title: const Text('Для продвинутых'),
+      subtitle: const Text(
+        'Логи, DNS, бэкапы, горячие клавиши и расширенный конфиг',
+      ),
+      widget: const _AdvancedToolsView(),
+    );
+  }
+}
+
+class _AdvancedToolsView extends ConsumerWidget {
+  const _AdvancedToolsView();
+
+  Widget _buildNavigationMenuItem(
+    BuildContext context,
+    NavigationItem navigationItem,
+  ) {
+    return ListItem.open(
+      leading: GlyphIcon(navigationItem.glyph),
+      title: Text(navigationItem.label.label),
+      widget: navigationItem.builder(context),
+      forceFull: navigationItem.modes.contains(NavigationItemMode.moreFull),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final appLocalizations = context.appLocalizations;
+    final developerMode = ref.watch(
+      appSettingProvider.select((state) => state.developerMode),
+    );
+    final state = ref.watch(moreToolsSelectorStateProvider);
+    final controller = ref.watch(
+      patchClashConfigProvider.select((s) => s.externalController),
+    );
+    final sections = <Widget>[
+      if (state.navigationItems.isNotEmpty)
+        generateSection(
+          title: 'Инструменты ядра',
+          items: [
+            for (final item in state.navigationItems) ...[
+              _buildNavigationMenuItem(context, item),
+              if (item.label == PageLabel.resources && controller.isNotEmpty)
+                const _DashboardItem(),
+            ],
+          ],
+        ),
+      generateSection(
+        title: 'Расширенные настройки',
+        items: [
+          const _BackupItem(),
+          if (system.isDesktop) const _HotkeyItem(),
+          const _AdvancedConfigItem(),
+          const _CustomResourcesItem(),
+          if (developerMode) const _DeveloperItem(),
+        ],
+        footer: [
+          appLocalizations.advancedConfigDesc,
+          appLocalizations.customProfileResourcesDesc,
+        ].join('\n'),
+      ),
+    ];
+    return CommonScaffold(
+      title: 'Для продвинутых',
+      body: ListView.builder(
+        itemCount: sections.length,
+        itemBuilder: (_, index) => sections[index],
+        padding: EdgeInsets.only(
+          left: 16,
+          right: 16,
+          top: context.sectionsTopPadding,
+          bottom: 20 + context.bottomInset,
         ),
       ),
     );
@@ -322,8 +365,55 @@ class _LuckyAccountItem extends StatelessWidget {
     return ListItem.open(
       leading: const GlyphIcon(AppGlyphs.account),
       title: const Text('Личный кабинет'),
-      subtitle: const Text('Вход, подписки, устройства и промокоды'),
+      subtitle: const Text('Вход, подписки, устройства и рефералка 25%'),
       widget: const LuckyAccountView(),
+    );
+  }
+}
+
+class _LuckyStoreItem extends ConsumerWidget {
+  const _LuckyStoreItem();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return ListItem(
+      leading: const GlyphIcon(AppGlyphs.bolt),
+      title: const Text('Тарифы и продление'),
+      subtitle: const Text('Покупка и продление подписки в приложении'),
+      trailing: const GlyphIcon(AppGlyphs.chevronForward),
+      onTap: () {
+        final snap = LuckyApiClient.instance.snapshotNotifier.value;
+        if (snap != null && snap.isLoggedIn) {
+          final sub = snap.primarySubscription;
+          unawaited(
+            BaseNavigator.push(
+              context,
+              LuckyStoreView(
+                subscriptionId: sub != null ? int.tryParse(sub.id) : null,
+                currentTitle: sub?.title,
+                userEmail: snap.user?.email,
+              ),
+            ),
+          );
+        } else {
+          unawaited(BaseNavigator.push(context, const LuckyAccountView()));
+        }
+      },
+    );
+  }
+}
+
+class _LuckyDiagnosticsItem extends ConsumerWidget {
+  const _LuckyDiagnosticsItem();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return ListItem(
+      leading: const GlyphIcon(AppGlyphs.support),
+      title: const Text('Диагностика и поддержка'),
+      subtitle: const Text('Скопировать сводку и открыть @luckyinternetbot'),
+      trailing: const GlyphIcon(AppGlyphs.copy),
+      onTap: () => unawaited(copyDiagnosticsAndOpenSupport(context, ref)),
     );
   }
 }

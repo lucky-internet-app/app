@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:shared_preferences/shared_preferences.dart';
 
 const luckySiteUrl = 'https://lucky-internet.com';
@@ -148,6 +149,62 @@ class LuckyTrialInfo {
 
   final bool available;
   final int? days;
+}
+
+class LuckyReferralInfo {
+  const LuckyReferralInfo({
+    required this.code,
+    this.botLink,
+    required this.invited,
+    this.earned,
+    this.balance,
+    this.levels = const [],
+  });
+
+  final String code;
+  final String? botLink;
+  final int invited;
+  final LuckyMoney? earned;
+  final LuckyMoney? balance;
+  final List<int> levels;
+
+  String get siteLink => '$luckySiteUrl/?ref=${Uri.encodeComponent(code)}';
+
+  int get firstLevelPercent => levels.isNotEmpty ? levels.first : 25;
+
+  String get shareText =>
+      'Пользуюсь Lucky Internet — подключайся по моей ссылке: ${botLink ?? siteLink}';
+
+  String get telegramShareUrl {
+    final target = botLink ?? siteLink;
+    final text = 'Пользуюсь Lucky Internet — подключайся по моей ссылке';
+    return 'https://t.me/share/url?url=${Uri.encodeComponent(target)}&text=${Uri.encodeComponent(text)}';
+  }
+}
+
+class LuckyAccountSnapshot {
+  const LuckyAccountSnapshot({
+    this.user,
+    this.subscriptions = const [],
+    this.trial = const LuckyTrialInfo(available: false),
+    this.referral,
+  });
+
+  final LuckyClientUser? user;
+  final List<LuckySubscription> subscriptions;
+  final LuckyTrialInfo trial;
+  final LuckyReferralInfo? referral;
+
+  bool get isLoggedIn => user != null;
+
+  LuckySubscription? get primarySubscription {
+    if (subscriptions.isEmpty) return null;
+    for (final s in subscriptions) {
+      final st = (s.status ?? '').toLowerCase();
+      if (st == 'active' || st == 'trial' || st == 'enabled') return s;
+    }
+    return subscriptions.first;
+  }
 }
 
 class LuckyMoney {
@@ -640,6 +697,79 @@ class LuckyApiClient {
       await _request('POST', '/api/client/auth/logout', data: {});
     } catch (_) {}
     await clearSession();
+    snapshotNotifier.value = const LuckyAccountSnapshot();
+  }
+
+  final ValueNotifier<LuckyAccountSnapshot?> snapshotNotifier = ValueNotifier(
+    null,
+  );
+
+  void updateSnapshot(LuckyAccountSnapshot snapshot) {
+    snapshotNotifier.value = snapshot;
+  }
+
+  Future<LuckyAccountSnapshot> refreshSnapshot({
+    bool includeReferral = false,
+  }) async {
+    try {
+      final user = await getMe();
+      if (user == null) {
+        const empty = LuckyAccountSnapshot();
+        snapshotNotifier.value = empty;
+        return empty;
+      }
+      List<LuckySubscription> subs = const [];
+      LuckyTrialInfo trial = const LuckyTrialInfo(available: false);
+      LuckyReferralInfo? referral;
+      try {
+        subs = await getSubscriptions();
+      } catch (_) {}
+      if (subs.isEmpty) {
+        try {
+          trial = await getTrialInfo();
+        } catch (_) {}
+      }
+      if (includeReferral) {
+        referral = await getReferral();
+      }
+      final snap = LuckyAccountSnapshot(
+        user: user,
+        subscriptions: subs,
+        trial: trial,
+        referral: referral,
+      );
+      snapshotNotifier.value = snap;
+      return snap;
+    } catch (_) {
+      return snapshotNotifier.value ?? const LuckyAccountSnapshot();
+    }
+  }
+
+  Future<LuckyReferralInfo?> getReferral() async {
+    try {
+      final data = await _request('GET', '/api/client/m/referral/me');
+      if (data is! Map) return null;
+      final code = _str(data['code']);
+      if (code == null || code.isEmpty) return null;
+      final levelsRaw = data['levels'];
+      final levels = <int>[];
+      if (levelsRaw is List) {
+        for (final item in levelsRaw) {
+          final n = _int(item);
+          if (n != null) levels.add(n);
+        }
+      }
+      return LuckyReferralInfo(
+        code: code,
+        botLink: _str(data['bot_link']),
+        invited: _int(data['invited']) ?? 0,
+        earned: LuckyMoney.fromJson(data['earned']),
+        balance: LuckyMoney.fromJson(data['balance']),
+        levels: levels,
+      );
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<List<LuckySubscription>> getSubscriptions() async {

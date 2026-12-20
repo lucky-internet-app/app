@@ -18,6 +18,7 @@ import 'package:fl_clash/ui/ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'pages/pages.dart';
 
@@ -79,6 +80,8 @@ class ApplicationState extends ConsumerState<Application> {
       } else {
         exit(0);
       }
+      unawaited(_ensureLuckyDesktopDefaults());
+      _scheduleStartupProfileUpdate();
       _autoUpdateProfilesTask();
       _initLink();
       if (!safeModeBuild) {
@@ -98,6 +101,33 @@ class ApplicationState extends ConsumerState<Application> {
           currentAppLocalizations.profileAddedTip(profile.realLabel),
         );
       }
+    });
+  }
+
+  Future<void> _ensureLuckyDesktopDefaults() async {
+    if (!system.isDesktop) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      const key = 'lucky_desktop_defaults_v1';
+      if (prefs.getBool(key) == true) return;
+      await prefs.setBool(key, true);
+      if (!mounted) return;
+      final sysProxy = ref.read(networkSettingProvider).systemProxy;
+      final tunEnable = ref.read(patchClashConfigProvider).tun.enable;
+      if (!sysProxy && !tunEnable && ref.read(systemProxyAllowedProvider)) {
+        ref
+            .read(networkSettingProvider.notifier)
+            .update((state) => state.copyWith(systemProxy: true));
+      }
+    } catch (_) {}
+  }
+
+  void _scheduleStartupProfileUpdate() {
+    Timer(const Duration(seconds: 6), () async {
+      if (!mounted) return;
+      try {
+        await ref.read(profilesActionProvider.notifier).autoUpdateProfiles();
+      } catch (_) {}
     });
   }
 

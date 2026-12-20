@@ -17,6 +17,7 @@ import 'style.dart';
 import 'wide.dart';
 import 'widget_registry.dart';
 import 'widgets/core_status_button.dart';
+import 'widgets/lucky_hub.dart';
 import 'widgets/profile_detail.dart';
 
 class DashboardView extends ConsumerStatefulWidget {
@@ -251,6 +252,7 @@ class _MobileDashboard extends ConsumerWidget {
                         padding: EdgeInsets.only(bottom: 4),
                         child: ProviderHeader(),
                       ),
+                    const LuckyDashboardHub(),
                     for (final widget in widgets)
                       RepaintBoundary(
                         key: cardKeyOf(widget),

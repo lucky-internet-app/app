@@ -7,6 +7,7 @@ import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/services/lucky_api.dart';
+import 'package:fl_clash/services/lucky_diagnostics.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/ui/ui.dart';
 import 'package:fl_clash/views/lucky_store.dart';
@@ -17,7 +18,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 class LuckyAccountView extends ConsumerStatefulWidget {
-  const LuckyAccountView({super.key});
+  const LuckyAccountView({super.key, this.autoStartTelegram = false});
+
+  final bool autoStartTelegram;
 
   @override
   ConsumerState<LuckyAccountView> createState() => _LuckyAccountViewState();
@@ -32,11 +35,13 @@ class _LuckyAccountViewState extends ConsumerState<LuckyAccountView> {
 
   bool _loading = true;
   bool _busy = false;
+  bool _didAutoStartTelegram = false;
   String? _error;
 
   LuckyClientUser? _user;
   List<LuckySubscription> _subscriptions = const [];
   LuckyTrialInfo _trial = const LuckyTrialInfo(available: false);
+  LuckyReferralInfo? _referral;
   final Map<String, List<LuckyDevice>> _devicesBySub = {};
 
   late final ProfilesAction _profilesAction;
@@ -89,24 +94,34 @@ class _LuckyAccountViewState extends ConsumerState<LuckyAccountView> {
       final user = await _api.getMe();
       if (!mounted) return;
       if (user == null) {
+        _api.updateSnapshot(const LuckyAccountSnapshot());
         setState(() {
           _user = null;
           _subscriptions = const [];
           _devicesBySub.clear();
           _trial = const LuckyTrialInfo(available: false);
+          _referral = null;
           _loading = false;
         });
+        if (widget.autoStartTelegram && !_didAutoStartTelegram) {
+          _didAutoStartTelegram = true;
+          unawaited(_startTelegramLogin());
+        }
         return;
       }
 
       List<LuckySubscription> subs = const [];
       LuckyTrialInfo trial = const LuckyTrialInfo(available: false);
+      LuckyReferralInfo? referral;
       try {
         subs = await _api.getSubscriptions();
       } catch (_) {}
       if (subs.isEmpty) {
         trial = await _api.getTrialInfo();
       }
+      try {
+        referral = await _api.getReferral();
+      } catch (_) {}
 
       final devicesMap = <String, List<LuckyDevice>>{};
       for (final sub in subs) {
@@ -116,10 +131,19 @@ class _LuckyAccountViewState extends ConsumerState<LuckyAccountView> {
       }
 
       if (!mounted) return;
+      _api.updateSnapshot(
+        LuckyAccountSnapshot(
+          user: user,
+          subscriptions: subs,
+          trial: trial,
+          referral: referral,
+        ),
+      );
       setState(() {
         _user = user;
         _subscriptions = subs;
         _trial = trial;
+        _referral = referral;
         _devicesBySub
           ..clear()
           ..addAll(devicesMap);
@@ -921,6 +945,10 @@ class _LuckyAccountViewState extends ConsumerState<LuckyAccountView> {
               ],
             ),
           ],
+        if (_referral != null) ...[
+          const SizedBox(height: 16),
+          _buildReferralSection(context, _referral!),
+        ],
         const SizedBox(height: 16),
         generateSection(
           title: 'Промокод',
@@ -971,7 +999,124 @@ class _LuckyAccountViewState extends ConsumerState<LuckyAccountView> {
               trailing: const GlyphIcon(AppGlyphs.openExternal),
               onTap: () => unawaited(_launchExternal(luckyBotUrl)),
             ),
+            ListItem(
+              leading: const GlyphIcon(AppGlyphs.support),
+              title: const Text('Диагностика для поддержки'),
+              subtitle: const Text(
+                'Скопировать сводку (версия, ОС, профиль) и открыть бота',
+              ),
+              trailing: const GlyphIcon(AppGlyphs.copy),
+              onTap: () =>
+                  unawaited(copyDiagnosticsAndOpenSupport(context, ref)),
+            ),
           ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildReferralSection(BuildContext context, LuckyReferralInfo info) {
+    final cs = context.colorScheme;
+    final earnedText = info.earned?.format() ?? '0 ₽';
+    final balanceText =
+        info.balance != null && info.balance!.minor > 0
+        ? ' · На реф. балансе: ${info.balance!.format()}'
+        : '';
+
+    Future<void> copyLink(String value, String label) async {
+      await Clipboard.setData(ClipboardData(text: value));
+      if (mounted) {
+        context.showNotifier('$label скопирована', level: MessageLevel.success);
+      }
+    }
+
+    return generateSection(
+      title: 'Пригласить друга · ${info.firstLevelPercent}%',
+      items: [
+        _SectionCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  GlyphIcon(AppGlyphs.sparkle, color: cs.primary),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'Получайте ${info.firstLevelPercent}% от оплат друзей на баланс',
+                      style: AppTextStyle.subheadline.of(
+                        context,
+                        emphasized: true,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Приглашено: ${info.invited} · Заработано: $earnedText$balanceText',
+                style: AppTextStyle.footnote.of(context).copyWith(
+                  color: cs.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: FilledButton(
+                      onPressed: () =>
+                          unawaited(_launchExternal(info.telegramShareUrl)),
+                      child: const Text('Поделиться в Telegram'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  OutlinedButton(
+                    onPressed: () => unawaited(
+                      copyLink(
+                        info.botLink ?? info.siteLink,
+                        'Реферальная ссылка',
+                      ),
+                    ),
+                    child: const Text('Копировать'),
+                  ),
+                ],
+              ),
+              if (info.botLink != null) ...[
+                const SizedBox(height: 8),
+                InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: () =>
+                      unawaited(copyLink(info.siteLink, 'Ссылка на сайт')),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 6,
+                      horizontal: 4,
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Ссылка на сайт: ${info.siteLink.replaceFirst("https://", "")}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTextStyle.caption1.of(context).copyWith(
+                              color: cs.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        GlyphIcon(
+                          AppGlyphs.copy,
+                          size: 16,
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
         ),
       ],
     );

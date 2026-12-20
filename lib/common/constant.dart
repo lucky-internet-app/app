@@ -109,7 +109,7 @@ const maxConcurrentImports = 4;
 const maxConcurrentIconLoads = 8;
 
 const renderThrottleDuration = Duration(milliseconds: 300);
-const defaultUpdateDuration = Duration(days: 1);
+const defaultUpdateDuration = Duration(hours: 6);
 const MMDB = 'GEOIP.metadb';
 const ASN = 'ASN.mmdb';
 const GEOIP = 'GEOIP.dat';

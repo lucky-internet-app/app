@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'layout.dart';
 import 'widget_registry.dart';
+import 'widgets/lucky_hub.dart';
 import 'widgets/widgets.dart';
 
 // Narrower columns leave a pair of service cells too tight for a status, so
@@ -168,10 +169,6 @@ class _WideDashboardState extends ConsumerState<WideDashboard> {
             columns == 4 &&
             bottomLast &&
             constraints.maxHeight >= rowsHeight + tablesHeight;
-        final fills =
-            columns == 4 &&
-            bottomLast &&
-            constraints.maxHeight >= rowsHeight + heightOf(WideRowKind.bottom);
         Widget rowOf(WideRow row) {
           if (row.kind == WideRowKind.announcement) {
             return MeasureSize(
@@ -208,22 +205,22 @@ class _WideDashboardState extends ConsumerState<WideDashboard> {
                 ),
             ],
           );
-          if (row == last && fills) {
-            return Expanded(child: content);
-          }
-          return SizedBox(height: heightOf(row.kind), child: content);
+          return SizedBox(
+            height: tables ? tablesHeight : heightOf(row.kind),
+            child: content,
+          );
         }
 
         return SingleChildScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
-          child: SizedBox(
-            height: fills ? constraints.maxHeight : null,
-            child: Padding(
-              padding: padding,
-              child: Column(
-                spacing: gap,
-                children: [for (final row in rows) rowOf(row)],
-              ),
+          child: Padding(
+            padding: padding,
+            child: Column(
+              spacing: gap,
+              children: [
+                const LuckyDashboardHub(),
+                for (final row in rows) rowOf(row),
+              ],
             ),
           ),
         );
