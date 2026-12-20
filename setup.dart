@@ -183,7 +183,7 @@ String createPackageTargets(String platform, String? customTargets) {
 /// pre-release gets its own bundle id and name, so it installs beside the
 /// stable app; null for every other build, which goes without the file.
 String? macosChannelConfig(String env) => env == 'pre'
-    ? 'PRODUCT_BUNDLE_IDENTIFIER = com.follow.clashx.pre\n'
+    ? 'PRODUCT_BUNDLE_IDENTIFIER = $_bundleId.pre\n'
           'APP_DISPLAY_NAME = $_appName Pre\n'
     : null;
 
