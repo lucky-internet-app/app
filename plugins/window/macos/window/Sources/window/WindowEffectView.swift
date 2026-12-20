@@ -10,6 +10,7 @@ enum WindowEffect: String {
     case glass
 }
 
+#if compiler(>=6.2)
 @available(macOS 26.0, *)
 private enum SidebarGlass {
     // A split view's sidebar glass is a private variant that NSGlassEffectView's
@@ -60,6 +61,7 @@ private enum SidebarGlass {
         return nil
     }
 }
+#endif
 
 private final class EffectHostViewController: NSViewController {
     let flutterViewController: FlutterViewController
@@ -98,6 +100,7 @@ private final class EffectHostViewController: NSViewController {
 
     @available(macOS 26.0, *)
     func showGlass(tint: NSColor?) {
+        #if compiler(>=6.2)
         let glass: NSGlassEffectView
         if let existing = glassView as? NSGlassEffectView {
             glass = existing
@@ -110,6 +113,7 @@ private final class EffectHostViewController: NSViewController {
             glassView = glass
         }
         glass.tintColor = tint
+        #endif
     }
 
     func removeGlass() {
@@ -130,9 +134,11 @@ enum WindowEffectView {
         case .mica:
             return false
         case .glass:
+            #if compiler(>=6.2)
             if #available(macOS 26.0, *) {
                 return SidebarGlass.isAvailable
             }
+            #endif
             return false
         }
     }
