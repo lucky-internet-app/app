@@ -8,11 +8,10 @@ extension PackageInfoExtension on PackageInfo {
   String get displayVersion =>
       appVersionDefine.isNotEmpty ? appVersionDefine : version;
 
-  /// `FlClashX/v<app> core/<mihomo> Platform/<os>`; keeps the FlClashX token
-  /// so Remnawave response rules matching `FlClashX/` continue to deliver
-  /// Mihomo configs with HWID support.
+  /// `LuckyInternet/v<app> core/<mihomo> Platform/<os>`; matched by Remnawave
+  /// response rules (`LuckyInternet/`) to deliver Mihomo configs with HWID.
   String uaWith(String coreVersion, {bool tv = false}) => [
-    'FlClashX/v$displayVersion',
+    'LuckyInternet/v$displayVersion',
     if (coreVersion.isNotEmpty) 'core/$coreVersion',
     'Platform/${tv ? 'androidtv' : Platform.operatingSystem}',
   ].join(' ');

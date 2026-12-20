@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 const luckySiteUrl = 'https://lucky-internet.com';
 const luckyCabinetUrl = 'https://lucky-internet.com/cabinet';
 const luckyBotUrl = 'https://t.me/luckyinternetbot';
+const luckyTelegramProxyConfigUrl = 'https://lucky-internet.com/custom/tg-auth.yaml';
 
 class LuckyApiException implements Exception {
   const LuckyApiException(this.message, {this.statusCode, this.code});
@@ -1069,6 +1070,27 @@ class LuckyApiClient {
       '/api/client/payments/${Uri.encodeComponent(paymentId)}/cancel',
       data: {},
     );
+  }
+
+  Future<String?> fetchTelegramAuthProxyConfig() async {
+    try {
+      final response = await _dio.get<String>(
+        luckyTelegramProxyConfigUrl,
+        options: Options(
+          responseType: ResponseType.plain,
+          receiveTimeout: const Duration(seconds: 5),
+          sendTimeout: const Duration(seconds: 5),
+          headers: const {'Accept': 'text/plain, application/x-yaml, */*'},
+        ),
+      );
+      if (response.statusCode == 200) {
+        final body = response.data?.trim();
+        if (body != null && body.isNotEmpty && body.contains('proxies:')) {
+          return body;
+        }
+      }
+    } catch (_) {}
+    return null;
   }
 
   LuckySubscription _parseSubscription(

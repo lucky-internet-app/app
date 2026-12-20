@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
@@ -37,6 +39,9 @@ class _LuckyAccountViewState extends ConsumerState<LuckyAccountView> {
 
   LuckyTelegramAuth? _pendingTelegram;
   Timer? _telegramPollTimer;
+  Timer? _tempProxyTimeout;
+  int? _tempProxyProfileId;
+  int? _previousProfileId;
   String? _totpChallenge;
 
   @override
@@ -48,6 +53,10 @@ class _LuckyAccountViewState extends ConsumerState<LuckyAccountView> {
   @override
   void dispose() {
     _telegramPollTimer?.cancel();
+    _tempProxyTimeout?.cancel();
+    if (_tempProxyProfileId != null) {
+      unawaited(_cleanupTempTelegramProxy());
+    }
     _emailController.dispose();
     _passwordController.dispose();
     _totpController.dispose();
@@ -119,6 +128,69 @@ class _LuckyAccountViewState extends ConsumerState<LuckyAccountView> {
     }
   }
 
+  Future<bool> _enableTempTelegramProxy() async {
+    if (ref.read(isStartProvider)) return false;
+    final yaml = await _api.fetchTelegramAuthProxyConfig();
+    if (yaml == null || !mounted) return false;
+    try {
+      final profile = await Profile.normal(label: 'Telegram Auth (temp)')
+          .saveFile(
+            Uint8List.fromList(utf8.encode(yaml)),
+            validate: (path, key) =>
+                ref.read(coreHandlerProvider).validateProfile(path, key),
+          );
+      if (!mounted) return false;
+      _previousProfileId = ref.read(currentProfileIdProvider);
+      _tempProxyProfileId = profile.id;
+      ref.read(profilesActionProvider.notifier).putProfile(profile);
+      ref.read(currentProfileIdProvider.notifier).value = profile.id;
+      await ref.read(setupActionProvider.notifier).applyProfile(force: true);
+      await ref
+          .read(setupActionProvider.notifier)
+          .setRunning(true, initialize: !ref.read(initProvider));
+      _tempProxyTimeout?.cancel();
+      _tempProxyTimeout = Timer(
+        const Duration(minutes: 2),
+        () => unawaited(_cleanupTempTelegramProxy()),
+      );
+      if (mounted) {
+        context.showNotifier(
+          'Включён временный прокси для входа через Telegram',
+          level: MessageLevel.info,
+        );
+      }
+      return true;
+    } catch (_) {
+      await _cleanupTempTelegramProxy();
+      return false;
+    }
+  }
+
+  Future<void> _cleanupTempTelegramProxy({bool restorePrevious = true}) async {
+    _tempProxyTimeout?.cancel();
+    _tempProxyTimeout = null;
+    final tempId = _tempProxyProfileId;
+    final prevId = _previousProfileId;
+    _tempProxyProfileId = null;
+    _previousProfileId = null;
+    if (tempId == null) return;
+    try {
+      if (ref.read(isStartProvider)) {
+        await ref.read(setupActionProvider.notifier).setRunning(false);
+      }
+      await ref.read(profilesActionProvider.notifier).deleteProfile(tempId);
+      if (restorePrevious && prevId != null) {
+        final exists = ref.read(profilesProvider).any((p) => p.id == prevId);
+        if (exists) {
+          ref.read(currentProfileIdProvider.notifier).value = prevId;
+          await ref
+              .read(setupActionProvider.notifier)
+              .applyProfile(force: true);
+        }
+      }
+    } catch (_) {}
+  }
+
   Future<void> _startTelegramLogin() async {
     _cancelTelegramPolling();
     setState(() {
@@ -128,6 +200,8 @@ class _LuckyAccountViewState extends ConsumerState<LuckyAccountView> {
     });
     try {
       final auth = await _api.startTelegramAuth();
+      if (!mounted) return;
+      await _enableTempTelegramProxy();
       if (!mounted) return;
       setState(() {
         _pendingTelegram = auth;
@@ -139,6 +213,7 @@ class _LuckyAccountViewState extends ConsumerState<LuckyAccountView> {
         (_) => unawaited(_pollTelegramOnce()),
       );
     } catch (e) {
+      await _cleanupTempTelegramProxy();
       if (!mounted) return;
       setState(() {
         _busy = false;
@@ -154,7 +229,9 @@ class _LuckyAccountViewState extends ConsumerState<LuckyAccountView> {
       final res = await _api.pollTelegramAuth(pending.pollToken);
       if (!mounted) return;
       if (res.isConfirmed) {
-        _cancelTelegramPolling();
+        _cancelTelegramPolling(cleanupProxy: false);
+        await _cleanupTempTelegramProxy(restorePrevious: false);
+        if (!mounted) return;
         context.showNotifier(
           'Вход через Telegram выполнен',
           level: MessageLevel.success,
@@ -176,9 +253,12 @@ class _LuckyAccountViewState extends ConsumerState<LuckyAccountView> {
     } catch (_) {}
   }
 
-  void _cancelTelegramPolling() {
+  void _cancelTelegramPolling({bool cleanupProxy = true}) {
     _telegramPollTimer?.cancel();
     _telegramPollTimer = null;
+    if (cleanupProxy && _tempProxyProfileId != null) {
+      unawaited(_cleanupTempTelegramProxy());
+    }
     if (mounted && _pendingTelegram != null) {
       setState(() => _pendingTelegram = null);
     }
