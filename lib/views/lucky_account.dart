@@ -586,7 +586,7 @@ class _LuckyAccountViewState extends ConsumerState<LuckyAccountView> {
   Widget _buildAccountView(BuildContext context, LuckyClientUser user) {
     final cs = context.colorScheme;
     final subSubtitleParts = <String>[
-      if (user.email != null) user.email!,
+      if (user.email != null && user.email != user.displayName) user.email!,
       if (user.balance != null)
         'Баланс: ${user.balance}${user.currency != null ? ' ${user.currency}' : ''}',
     ];
@@ -814,11 +814,33 @@ class _LuckyAccountViewState extends ConsumerState<LuckyAccountView> {
   }
 
   String _formatSubSubtitle(LuckySubscription sub) {
+    final statusLabel = switch (sub.status) {
+      'active' => 'Активна',
+      'expiring' => 'Скоро истекает',
+      'trial' => 'Триал',
+      'expired' => 'Истекла',
+      'limited' => 'Лимит трафика',
+      'blocked' => 'Заблокирована',
+      _ => sub.status,
+    };
+    String? expFormatted;
+    if (sub.expiresAt != null) {
+      final dt = DateTime.tryParse(sub.expiresAt!);
+      if (dt != null) {
+        final local = dt.toLocal();
+        final dd = local.day.toString().padLeft(2, '0');
+        final mm = local.month.toString().padLeft(2, '0');
+        expFormatted = 'до $dd.$mm.${local.year}';
+      } else {
+        expFormatted = 'до ${sub.expiresAt}';
+      }
+    }
     final parts = <String>[
-      if (sub.status != null) sub.status!,
-      if (sub.expiresAt != null) 'до ${sub.expiresAt}',
+      if (statusLabel != null) statusLabel,
+      if (sub.daysLeft != null && sub.daysLeft! > 0) '${sub.daysLeft} дн.',
+      if (expFormatted != null) expFormatted,
       if (sub.devicesUsed != null && sub.devicesLimit != null)
-        'устройства ${sub.devicesUsed}/${sub.devicesLimit}',
+        'устр. ${sub.devicesUsed}/${sub.devicesLimit}',
     ];
     return parts.isNotEmpty ? parts.join(' · ') : 'Готова к подключению';
   }

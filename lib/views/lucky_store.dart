@@ -651,7 +651,7 @@ class _LuckyStoreViewState extends ConsumerState<LuckyStoreView> {
                     if (quote.expirePreview != null) ...[
                       const SizedBox(height: 4),
                       Text(
-                        'Действует до: ${quote.expirePreview}',
+                        'Действует до: ${_formatIsoDate(quote.expirePreview!)}',
                         style: AppTextStyle.footnote
                             .of(context)
                             .copyWith(color: cs.onSurfaceVariant),
@@ -813,6 +813,15 @@ class _LuckyStoreViewState extends ConsumerState<LuckyStoreView> {
         ),
       ),
     );
+  }
+
+  String _formatIsoDate(String raw) {
+    final dt = DateTime.tryParse(raw);
+    if (dt == null) return raw;
+    final local = dt.toLocal();
+    final dd = local.day.toString().padLeft(2, '0');
+    final mm = local.month.toString().padLeft(2, '0');
+    return '$dd.$mm.${local.year}';
   }
 }
 

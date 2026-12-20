@@ -82,6 +82,7 @@ class LuckySubscription {
     this.status,
     this.subscriptionUrl,
     this.expiresAt,
+    this.daysLeft,
     this.devicesUsed,
     this.devicesLimit,
     this.trafficUsed,
@@ -93,6 +94,7 @@ class LuckySubscription {
   final String? status;
   final String? subscriptionUrl;
   final String? expiresAt;
+  final int? daysLeft;
   final int? devicesUsed;
   final int? devicesLimit;
   final String? trafficUsed;
@@ -103,6 +105,7 @@ class LuckySubscription {
     String? status,
     String? subscriptionUrl,
     String? expiresAt,
+    int? daysLeft,
     int? devicesUsed,
     int? devicesLimit,
     String? trafficUsed,
@@ -114,6 +117,7 @@ class LuckySubscription {
       status: status ?? this.status,
       subscriptionUrl: subscriptionUrl ?? this.subscriptionUrl,
       expiresAt: expiresAt ?? this.expiresAt,
+      daysLeft: daysLeft ?? this.daysLeft,
       devicesUsed: devicesUsed ?? this.devicesUsed,
       devicesLimit: devicesLimit ?? this.devicesLimit,
       trafficUsed: trafficUsed ?? this.trafficUsed,
@@ -208,9 +212,10 @@ class LuckyCatalogPeriod {
   final LuckyMoney? promoFullPrice;
 
   String get title {
+    if (days > 0 && days < 28) {
+      return '$days дн.';
+    }
     if (months > 0) {
-      if (months == 1) return '1 мес.';
-      if (months >= 2 && months <= 4) return '$months мес.';
       return '$months мес.';
     }
     return '$days дн.';
@@ -530,29 +535,34 @@ class LuckyApiClient {
     if (id.isEmpty && client.isEmpty) return null;
 
     String? balanceStr;
+    String? currencyStr;
     final rawBalance =
-        client['balance'] ?? client['balance_display'] ?? data['balance'];
+        data['balance'] ?? client['balance'] ?? client['balance_display'];
     final balanceMoney = LuckyMoney.fromJson(rawBalance);
     if (balanceMoney != null) {
       balanceStr = balanceMoney.format();
+      currencyStr = null; // format() already includes the currency symbol
     } else if (rawBalance != null) {
       balanceStr = rawBalance.toString();
+      currencyStr = _str(client['currency']) ?? _str(data['currency']);
     }
 
     return LuckyClientUser(
       id: id.isEmpty ? 'user' : id,
-      email: _str(client['email']) ?? _str(data['email']),
+      email: _str(data['email']) ?? _str(client['email']),
       telegramUsername:
+          _str(data['telegram_username']) ??
           _str(client['telegram_username']) ??
           _str(client['username']) ??
           _str(client['tg_username']),
       name:
+          _str(data['name']) ??
           _str(client['name']) ??
           _str(client['display_name']) ??
           _str(client['first_name']),
       status: _str(client['status']),
       balance: balanceStr,
-      currency: _str(client['currency']) ?? _str(data['currency']),
+      currency: currencyStr,
       supportUnread: _int(data['support_unread']) ?? 0,
     );
   }
@@ -563,7 +573,8 @@ class LuckyApiClient {
       throw const LuckyApiException('Неожиданный ответ от сервера авторизации');
     }
     final pollToken = _str(data['poll_token']);
-    final botLink = _str(data['bot_link']) ?? _str(data['url']);
+    final botLink =
+        _str(data['link']) ?? _str(data['bot_link']) ?? _str(data['url']);
     if (pollToken == null || botLink == null) {
       throw const LuckyApiException('Сервер не вернул ссылку Telegram-бота');
     }
@@ -642,10 +653,19 @@ class LuckyApiClient {
     final result = <LuckySubscription>[];
     for (final item in rawList) {
       if (item is! Map) continue;
-      final map = Map<String, dynamic>.from(item);
-      final id = _str(map['id']) ?? _str(map['uuid']) ?? '';
+      final root = Map<String, dynamic>.from(item);
+      final nested = root['subscription'] is Map
+          ? Map<String, dynamic>.from(root['subscription'] as Map)
+          : root;
+      if (_str(nested['ended_at']) != null) continue;
+      final id =
+          _str(nested['id']) ??
+          _str(root['id']) ??
+          _str(nested['uuid']) ??
+          _str(root['uuid']) ??
+          '';
       if (id.isEmpty) continue;
-      var sub = _parseSubscription(id, map);
+      var sub = _parseSubscription(id, nested, root: root);
       if (sub.subscriptionUrl == null || sub.subscriptionUrl!.isEmpty) {
         try {
           sub = await getSubscriptionDetail(id, fallback: sub);
@@ -719,20 +739,28 @@ class LuckyApiClient {
       final map = Map<String, dynamic>.from(item);
       final hwid = _str(map['hwid']) ?? _str(map['id']) ?? '';
       if (hwid.isEmpty) continue;
+      final title = _str(map['title']);
       final model = _str(map['device_model']) ?? _str(map['model']);
       final platform =
           _str(map['platform']) ?? _str(map['device_os']) ?? _str(map['os']);
+      final app = _str(map['app']);
+      final primaryName = title ?? model ?? platform;
       final label = [
-        if (model != null && model.isNotEmpty) model,
-        if (platform != null && platform.isNotEmpty) platform,
+        if (primaryName != null && primaryName.isNotEmpty) primaryName,
+        if (platform != null &&
+            platform.isNotEmpty &&
+            platform != primaryName)
+          platform,
+        if (app != null && app.isNotEmpty) app,
       ].join(' · ');
       devices.add(
         LuckyDevice(
           hwid: hwid,
           label: label.isNotEmpty ? label : hwid,
           platform: platform,
-          model: model,
+          model: title ?? model,
           lastSeen:
+              _str(map['added_at']) ??
               _str(map['updated_at']) ??
               _str(map['last_seen']) ??
               _str(map['created_at']),
@@ -1048,12 +1076,25 @@ class LuckyApiClient {
     Map<String, dynamic> map, {
     Map<String, dynamic>? root,
   }) {
+    final mirror = map['mirror'] is Map
+        ? Map<String, dynamic>.from(map['mirror'] as Map)
+        : null;
+    final tariff = root?['tariff'] is Map
+        ? Map<String, dynamic>.from(root!['tariff'] as Map)
+        : (map['tariff'] is Map
+            ? Map<String, dynamic>.from(map['tariff'] as Map)
+            : null);
+    final progress = root?['progress'] is Map
+        ? Map<String, dynamic>.from(root!['progress'] as Map)
+        : null;
     final url =
         _str(root?['subscription_url']) ??
         _str(map['subscription_url']) ??
         _str(root?['url']) ??
         _str(map['url']);
     final title =
+        _str(tariff?['name']) ??
+        _str(root?['trial_name']) ??
         _str(map['tariff_name']) ??
         _str(map['name']) ??
         _str(map['title']) ??
@@ -1062,20 +1103,32 @@ class LuckyApiClient {
     return LuckySubscription(
       id: id,
       title: title,
-      status: _str(map['status']) ?? _str(root?['status']),
+      status: _str(root?['status']) ?? _str(map['status']),
       subscriptionUrl: url,
       expiresAt:
+          _str(mirror?['expire_at']) ??
           _str(map['expires_at']) ??
           _str(map['expire_at']) ??
           _str(map['valid_until']) ??
           _str(root?['expires_at']),
-      devicesUsed: _int(map['devices_used']) ?? _int(root?['devices_used']),
+      daysLeft: _int(progress?['days_left']),
+      devicesUsed:
+          _int(mirror?['devices_count']) ??
+          _int(map['devices_used']) ??
+          _int(root?['devices_used']),
       devicesLimit:
+          _int(mirror?['hwid_limit']) ??
           _int(map['devices_limit']) ??
           _int(map['hwid_device_limit']) ??
           _int(root?['devices_limit']),
-      trafficUsed: _str(map['traffic_used']) ?? _str(root?['traffic_used']),
-      trafficLimit: _str(map['traffic_limit']) ?? _str(root?['traffic_limit']),
+      trafficUsed:
+          _str(mirror?['traffic_used_bytes']) ??
+          _str(map['traffic_used']) ??
+          _str(root?['traffic_used']),
+      trafficLimit:
+          _str(mirror?['traffic_limit_bytes']) ??
+          _str(map['traffic_limit']) ??
+          _str(root?['traffic_limit']),
     );
   }
 
