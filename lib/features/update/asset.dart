@@ -62,12 +62,12 @@ class UpdateTarget {
   bool get downloads => archs.isNotEmpty && assetName(archs.first) != null;
 
   String? assetName(String arch) => switch (kind) {
-    UpdateInstallKind.android => 'FlClashX-android-$arch.apk',
-    UpdateInstallKind.windows => 'FlClashX-windows-$arch-setup.exe',
-    UpdateInstallKind.macos => 'FlClashX-macos-$arch.dmg',
-    UpdateInstallKind.appImage => 'FlClashX-linux-$arch.AppImage',
-    UpdateInstallKind.deb => 'FlClashX-linux-$arch.deb',
-    UpdateInstallKind.rpm => 'FlClashX-linux-$arch.rpm',
+    UpdateInstallKind.android => 'LuckyInternet-android-$arch.apk',
+    UpdateInstallKind.windows => 'LuckyInternet-windows-$arch-setup.exe',
+    UpdateInstallKind.macos => 'LuckyInternet-macos-$arch.dmg',
+    UpdateInstallKind.appImage => 'LuckyInternet-linux-$arch.AppImage',
+    UpdateInstallKind.deb => 'LuckyInternet-linux-$arch.deb',
+    UpdateInstallKind.rpm => 'LuckyInternet-linux-$arch.rpm',
     UpdateInstallKind.packageManager || UpdateInstallKind.unsupported => null,
   };
 }
