@@ -394,6 +394,7 @@ class _LuckyStoreItem extends ConsumerWidget {
                 subscriptionId: sub != null ? int.tryParse(sub.id) : null,
                 currentTitle: sub?.title,
                 userEmail: snap.user?.email,
+                currentSubscription: sub,
               ),
             ),
           );

@@ -82,47 +82,55 @@ class LuckySubscription {
   const LuckySubscription({
     required this.id,
     required this.title,
+    this.tariffId,
     this.status,
     this.subscriptionUrl,
     this.expiresAt,
     this.daysLeft,
     this.devicesUsed,
     this.devicesLimit,
+    this.extraDevices,
     this.trafficUsed,
     this.trafficLimit,
   });
 
   final String id;
   final String title;
+  final int? tariffId;
   final String? status;
   final String? subscriptionUrl;
   final String? expiresAt;
   final int? daysLeft;
   final int? devicesUsed;
   final int? devicesLimit;
+  final int? extraDevices;
   final String? trafficUsed;
   final String? trafficLimit;
 
   LuckySubscription copyWith({
     String? title,
+    int? tariffId,
     String? status,
     String? subscriptionUrl,
     String? expiresAt,
     int? daysLeft,
     int? devicesUsed,
     int? devicesLimit,
+    int? extraDevices,
     String? trafficUsed,
     String? trafficLimit,
   }) {
     return LuckySubscription(
       id: id,
       title: title ?? this.title,
+      tariffId: tariffId ?? this.tariffId,
       status: status ?? this.status,
       subscriptionUrl: subscriptionUrl ?? this.subscriptionUrl,
       expiresAt: expiresAt ?? this.expiresAt,
       daysLeft: daysLeft ?? this.daysLeft,
       devicesUsed: devicesUsed ?? this.devicesUsed,
       devicesLimit: devicesLimit ?? this.devicesLimit,
+      extraDevices: extraDevices ?? this.extraDevices,
       trafficUsed: trafficUsed ?? this.trafficUsed,
       trafficLimit: trafficLimit ?? this.trafficLimit,
     );
@@ -424,6 +432,35 @@ class LuckyCheckoutResult {
 
   bool get isRedirect =>
       type == 'redirect' && payUrl != null && payUrl!.isNotEmpty;
+
+  bool get isCompleted =>
+      type == 'completed' || (paymentId.isEmpty && !isRedirect);
+}
+
+class LuckyDevicesAddonOffer {
+  const LuckyDevicesAddonOffer({
+    required this.subscriptionId,
+    required this.included,
+    required this.extraNow,
+    required this.canAdd,
+    required this.days,
+    this.monthly,
+    this.perDevice,
+    this.expireAt,
+    this.unavailableMessage,
+  });
+
+  final int subscriptionId;
+  final int included;
+  final int extraNow;
+  final int canAdd;
+  final int days;
+  final LuckyMoney? monthly;
+  final LuckyMoney? perDevice;
+  final String? expireAt;
+  final String? unavailableMessage;
+
+  bool get isAvailable => canAdd > 0 && unavailableMessage == null;
 }
 
 class LuckyPaymentStatus {
@@ -1087,6 +1124,109 @@ class LuckyApiClient {
     if (data is! Map) {
       throw const LuckyApiException('Не удалось рассчитать стоимость');
     }
+    return _parseQuoteResponse(Map<String, dynamic>.from(data));
+  }
+
+  Future<LuckyDevicesAddonOffer?> getDevicesAddonOffer(
+    int subscriptionId,
+  ) async {
+    try {
+      final data = await _request(
+        'GET',
+        '/api/client/m/options/offer/$subscriptionId',
+      );
+      if (data is! Map) return null;
+      final devicesWrap = data['devices'];
+      if (devicesWrap is! Map) return null;
+      final offer = devicesWrap['offer'];
+      final unavail = devicesWrap['unavailable'];
+      final unavailMsg = unavail is Map ? _str(unavail['message']) : null;
+      if (offer is! Map) {
+        return LuckyDevicesAddonOffer(
+          subscriptionId: subscriptionId,
+          included: 0,
+          extraNow: 0,
+          canAdd: 0,
+          days: 0,
+          unavailableMessage:
+              unavailMsg ?? 'Докупка устройств недоступна для этой подписки',
+        );
+      }
+      return LuckyDevicesAddonOffer(
+        subscriptionId: _int(offer['subscription_id']) ?? subscriptionId,
+        included: _int(offer['included']) ?? 0,
+        extraNow: _int(offer['extra_now']) ?? 0,
+        canAdd: _int(offer['can_add']) ?? 0,
+        days: _int(offer['days']) ?? 0,
+        monthly: LuckyMoney.fromJson(offer['monthly']),
+        perDevice: LuckyMoney.fromJson(offer['per_device']),
+        expireAt: _str(offer['expire_at']),
+        unavailableMessage: unavailMsg,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<LuckyQuote> getDevicesAddonQuote({
+    required int subscriptionId,
+    required int count,
+  }) async {
+    final data = await _request(
+      'POST',
+      '/api/client/items/quote',
+      data: {
+        'module': 'options',
+        'kind': 'devices',
+        'payload': {'subscription_id': subscriptionId, 'count': count},
+        'subscription_id': subscriptionId,
+      },
+    );
+    if (data is! Map) {
+      throw const LuckyApiException('Не удалось рассчитать стоимость');
+    }
+    return _parseQuoteResponse(Map<String, dynamic>.from(data));
+  }
+
+  Future<LuckyCheckoutResult> checkoutDevicesAddon({
+    required int subscriptionId,
+    required int count,
+    required String provider,
+    String? method,
+    String? email,
+    bool noReceipt = false,
+  }) async {
+    final trimmedEmail = email?.trim();
+    final payload = <String, dynamic>{
+      if (trimmedEmail != null && trimmedEmail.isNotEmpty)
+        'email': trimmedEmail,
+      if (noReceipt) 'no_receipt': true,
+      'item': {
+        'module': 'options',
+        'kind': 'devices',
+        'payload': {'subscription_id': subscriptionId, 'count': count},
+        'subscription_id': subscriptionId,
+      },
+      'provider': provider,
+      if (method != null && method.isNotEmpty) 'method': method,
+      'return_url': '$luckyCabinetUrl/addons',
+    };
+    final data = await _request(
+      'POST',
+      '/api/client/items/checkout',
+      data: payload,
+    );
+    if (data is! Map) {
+      throw const LuckyApiException('Сервер не вернул данные платежа');
+    }
+    return LuckyCheckoutResult(
+      type: _str(data['type']) ?? 'completed',
+      paymentId: _str(data['payment_id']) ?? '',
+      payUrl: _str(data['pay_url']),
+    );
+  }
+
+  LuckyQuote _parseQuoteResponse(Map<String, dynamic> data) {
     final quoteObj = data['quote'] is Map
         ? Map<String, dynamic>.from(data['quote'] as Map)
         : Map<String, dynamic>.from(data);
@@ -1397,6 +1537,7 @@ class LuckyApiClient {
     return LuckySubscription(
       id: id,
       title: title,
+      tariffId: _int(map['tariff_id']) ?? _int(tariff?['id']),
       status: _str(root?['status']) ?? _str(map['status']),
       subscriptionUrl: url,
       expiresAt:
@@ -1415,6 +1556,9 @@ class LuckyApiClient {
           _int(map['devices_limit']) ??
           _int(map['hwid_device_limit']) ??
           _int(root?['devices_limit']),
+      extraDevices:
+          _int(map['extra_devices']) ??
+          _int(root?['extra_devices']),
       trafficUsed:
           _str(mirror?['traffic_used_bytes']) ??
           _str(map['traffic_used']) ??

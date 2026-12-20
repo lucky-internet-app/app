@@ -18,11 +18,15 @@ class LuckyStoreView extends ConsumerStatefulWidget {
     this.subscriptionId,
     this.currentTitle,
     this.userEmail,
+    this.currentSubscription,
+    this.initialAddonsMode = false,
   });
 
   final int? subscriptionId;
   final String? currentTitle;
   final String? userEmail;
+  final LuckySubscription? currentSubscription;
+  final bool initialAddonsMode;
 
   @override
   ConsumerState<LuckyStoreView> createState() => _LuckyStoreViewState();
@@ -36,7 +40,12 @@ class _LuckyStoreViewState extends ConsumerState<LuckyStoreView> {
   bool _loadingCatalog = true;
   bool _loadingQuote = false;
   bool _submitting = false;
+  bool _addonsMode = false;
   String? _error;
+
+  LuckySubscription? _currentSub;
+  LuckyDevicesAddonOffer? _devicesAddonOffer;
+  int _addonDevicesCount = 1;
 
   List<LuckyCatalogOffer> _offers = const [];
   LuckyCatalogOffer? _selectedOffer;
@@ -55,6 +64,8 @@ class _LuckyStoreViewState extends ConsumerState<LuckyStoreView> {
   @override
   void initState() {
     super.initState();
+    _addonsMode = widget.initialAddonsMode && widget.subscriptionId != null;
+    _currentSub = widget.currentSubscription;
     if (widget.userEmail != null && widget.userEmail!.isNotEmpty) {
       _emailController.text = widget.userEmail!;
     }
@@ -69,6 +80,19 @@ class _LuckyStoreViewState extends ConsumerState<LuckyStoreView> {
     super.dispose();
   }
 
+  int _suggestedExtraDevices(LuckyCatalogOffer offer, LuckySubscription? sub) {
+    if (sub == null || offer.extraDevicesMax <= 0) return 0;
+    final currentExtra = sub.extraDevices ?? 0;
+    final currentLimit = sub.devicesLimit ?? 0;
+    final currentUsed = sub.devicesUsed ?? 0;
+    final neededTotal = currentLimit > currentUsed ? currentLimit : currentUsed;
+    final neededExtra = (neededTotal - offer.includedDevices)
+        .clamp(0, offer.extraDevicesMax)
+        .toInt();
+    final suggested = currentExtra > neededExtra ? currentExtra : neededExtra;
+    return suggested.clamp(0, offer.extraDevicesMax).toInt();
+  }
+
   Future<void> _loadCatalog() async {
     setState(() {
       _loadingCatalog = true;
@@ -76,11 +100,36 @@ class _LuckyStoreViewState extends ConsumerState<LuckyStoreView> {
     });
     try {
       final catalog = await _api.getCatalog();
+      LuckySubscription? currentSub = _currentSub;
+      LuckyDevicesAddonOffer? addonOffer;
+      if (widget.subscriptionId != null) {
+        if (currentSub == null) {
+          try {
+            final subs = await _api.getSubscriptions();
+            for (final s in subs) {
+              if (s.id == widget.subscriptionId.toString()) {
+                currentSub = s;
+                break;
+              }
+            }
+          } catch (_) {}
+        }
+        addonOffer = await _api.getDevicesAddonOffer(widget.subscriptionId!);
+      }
       if (!mounted) return;
       final offers = catalog.offersForSubscription(widget.subscriptionId);
       LuckyCatalogOffer? initialOffer;
       if (offers.isNotEmpty) {
-        initialOffer = offers.firstWhere(
+        final currentTariffId = currentSub?.tariffId;
+        if (currentTariffId != null) {
+          for (final o in offers) {
+            if (o.tariffId == currentTariffId) {
+              initialOffer = o;
+              break;
+            }
+          }
+        }
+        initialOffer ??= offers.firstWhere(
           (o) => o.tariffId == catalog.featuredTariffId,
           orElse: () => offers.first,
         );
@@ -89,14 +138,24 @@ class _LuckyStoreViewState extends ConsumerState<LuckyStoreView> {
           (initialOffer != null && initialOffer.periods.isNotEmpty)
           ? initialOffer.periods.first
           : null;
+      final suggestedExtra = initialOffer != null
+          ? _suggestedExtraDevices(initialOffer, currentSub)
+          : 0;
       setState(() {
+        _currentSub = currentSub;
+        _devicesAddonOffer = addonOffer;
+        _addonDevicesCount = 1;
         _offers = offers;
         _selectedOffer = initialOffer;
         _selectedPeriod = initialPeriod;
-        _extraDevices = 0;
+        _extraDevices = suggestedExtra;
         _loadingCatalog = false;
       });
-      if (initialOffer != null && initialPeriod != null) {
+      if (_addonsMode) {
+        if (addonOffer != null && addonOffer.isAvailable) {
+          await _refreshQuote();
+        }
+      } else if (initialOffer != null && initialPeriod != null) {
         await _refreshQuote();
       }
     } catch (e) {
@@ -109,6 +168,34 @@ class _LuckyStoreViewState extends ConsumerState<LuckyStoreView> {
   }
 
   Future<void> _refreshQuote() async {
+    if (_addonsMode) {
+      final subId = widget.subscriptionId;
+      final addon = _devicesAddonOffer;
+      if (subId == null || addon == null || !addon.isAvailable) {
+        setState(() => _quote = null);
+        return;
+      }
+      setState(() {
+        _loadingQuote = true;
+        _error = null;
+      });
+      try {
+        final quote = await _api.getDevicesAddonQuote(
+          subscriptionId: subId,
+          count: _addonDevicesCount.clamp(1, addon.canAdd).toInt(),
+        );
+        if (!mounted) return;
+        _applyQuote(quote);
+      } catch (e) {
+        if (!mounted) return;
+        setState(() {
+          _loadingQuote = false;
+          _error = e.toString();
+        });
+      }
+      return;
+    }
+
     final offer = _selectedOffer;
     final period = _selectedPeriod;
     if (offer == null || period == null) return;
@@ -125,29 +212,7 @@ class _LuckyStoreViewState extends ConsumerState<LuckyStoreView> {
         promoCode: _appliedPromo.isEmpty ? null : _appliedPromo,
       );
       if (!mounted) return;
-
-      LuckyPaymentMethod? nextMethod;
-      final prevKey = _selectedMethod?.selectionKey;
-      if (prevKey != null) {
-        for (final m in quote.methods) {
-          if (m.selectionKey == prevKey && m.isAvailable) {
-            nextMethod = m;
-            break;
-          }
-        }
-      }
-      if (nextMethod == null) {
-        final available = quote.methods.where((m) => m.isAvailable).toList();
-        if (available.isNotEmpty) {
-          nextMethod = available.first;
-        }
-      }
-
-      setState(() {
-        _quote = quote;
-        _selectedMethod = nextMethod;
-        _loadingQuote = false;
-      });
+      _applyQuote(quote);
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -157,6 +222,30 @@ class _LuckyStoreViewState extends ConsumerState<LuckyStoreView> {
     }
   }
 
+  void _applyQuote(LuckyQuote quote) {
+    LuckyPaymentMethod? nextMethod;
+    final prevKey = _selectedMethod?.selectionKey;
+    if (prevKey != null) {
+      for (final m in quote.methods) {
+        if (m.selectionKey == prevKey && m.isAvailable) {
+          nextMethod = m;
+          break;
+        }
+      }
+    }
+    if (nextMethod == null) {
+      final available = quote.methods.where((m) => m.isAvailable).toList();
+      if (available.isNotEmpty) {
+        nextMethod = available.first;
+      }
+    }
+    setState(() {
+      _quote = quote;
+      _selectedMethod = nextMethod;
+      _loadingQuote = false;
+    });
+  }
+
   Future<void> _launchExternal(String url) async {
     final uri = Uri.tryParse(url);
     if (uri == null) return;
@@ -164,10 +253,8 @@ class _LuckyStoreViewState extends ConsumerState<LuckyStoreView> {
   }
 
   Future<void> _startCheckout() async {
-    final offer = _selectedOffer;
-    final period = _selectedPeriod;
     final method = _selectedMethod;
-    if (offer == null || period == null || method == null) return;
+    if (method == null) return;
 
     final needReceiptEmail =
         method.needsEmail && !(method.receiptOptional && _noReceipt);
@@ -182,18 +269,54 @@ class _LuckyStoreViewState extends ConsumerState<LuckyStoreView> {
       _error = null;
     });
     try {
-      final res = await _api.checkout(
-        tariffId: offer.tariffId,
-        periodId: period.periodId,
-        provider: method.provider,
-        method: method.method,
-        extraDevices: _extraDevices,
-        subscriptionId: widget.subscriptionId,
-        promoCode: _appliedPromo.isEmpty ? null : _appliedPromo,
-        email: needReceiptEmail ? email : null,
-        noReceipt: method.receiptOptional && _noReceipt,
-      );
+      final LuckyCheckoutResult res;
+      if (_addonsMode) {
+        final subId = widget.subscriptionId;
+        final addon = _devicesAddonOffer;
+        if (subId == null || addon == null || !addon.isAvailable) {
+          setState(() => _submitting = false);
+          return;
+        }
+        res = await _api.checkoutDevicesAddon(
+          subscriptionId: subId,
+          count: _addonDevicesCount.clamp(1, addon.canAdd).toInt(),
+          provider: method.provider,
+          method: method.method,
+          email: needReceiptEmail ? email : null,
+          noReceipt: method.receiptOptional && _noReceipt,
+        );
+      } else {
+        final offer = _selectedOffer;
+        final period = _selectedPeriod;
+        if (offer == null || period == null) {
+          setState(() => _submitting = false);
+          return;
+        }
+        res = await _api.checkout(
+          tariffId: offer.tariffId,
+          periodId: period.periodId,
+          provider: method.provider,
+          method: method.method,
+          extraDevices: _extraDevices,
+          subscriptionId: widget.subscriptionId,
+          promoCode: _appliedPromo.isEmpty ? null : _appliedPromo,
+          email: needReceiptEmail ? email : null,
+          noReceipt: method.receiptOptional && _noReceipt,
+        );
+      }
       if (!mounted) return;
+      if (res.isCompleted) {
+        await _syncAfterFulfilled(widget.subscriptionId?.toString());
+        if (!mounted) return;
+        context.showNotifier(
+          _addonsMode
+              ? 'Готово! Лимит устройств увеличен на $_addonDevicesCount.'
+              : 'Оплата прошла! Подписка активирована и обновлена.',
+          level: MessageLevel.success,
+        );
+        Navigator.of(context).pop(true);
+        return;
+      }
       setState(() {
         _activeCheckout = res;
         _paymentStatus = LuckyPaymentStatus(
@@ -446,108 +569,121 @@ class _LuckyStoreViewState extends ConsumerState<LuckyStoreView> {
           ),
           const SizedBox(height: 14),
         ],
-        generateSection(
-          title: '1. Выберите тариф',
-          items: [
-            for (final o in _offers)
-              _buildTariffCard(context, o, o.tariffId == offer?.tariffId),
-          ],
-        ),
-        if (offer != null) ...[
-          const SizedBox(height: 16),
-          generateSection(
-            title: '2. Выберите срок',
-            items: [
-              _StoreCard(
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final p in offer.periods)
-                      _buildPeriodChip(
-                        context,
-                        p,
-                        p.periodId == _selectedPeriod?.periodId,
+        if (widget.subscriptionId != null && _devicesAddonOffer != null) ...[
+          Row(
+            children: [
+              Expanded(
+                child: !_addonsMode
+                    ? FilledButton(
+                        onPressed: () {},
+                        child: const Text('Продлить подписку'),
+                      )
+                    : OutlinedButton(
+                        onPressed: () {
+                          setState(() {
+                            _addonsMode = false;
+                            _quote = null;
+                            _error = null;
+                          });
+                          unawaited(_refreshQuote());
+                        },
+                        child: const Text('Продлить подписку'),
                       ),
-                  ],
-                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _addonsMode
+                    ? FilledButton(
+                        onPressed: () {},
+                        child: const Text('Докупить устр.'),
+                      )
+                    : OutlinedButton(
+                        onPressed: () {
+                          setState(() {
+                            _addonsMode = true;
+                            _quote = null;
+                            _error = null;
+                          });
+                          unawaited(_refreshQuote());
+                        },
+                        child: const Text('Докупить устр.'),
+                      ),
               ),
             ],
           ),
-          if (offer.extraDevicesMax > 0) ...[
+          const SizedBox(height: 16),
+        ],
+        if (_addonsMode)
+          _buildAddonsSection(context)
+        else ...[
+          generateSection(
+            title: '1. Выберите тариф',
+            items: [
+              for (final o in _offers)
+                _buildTariffCard(context, o, o.tariffId == offer?.tariffId),
+            ],
+          ),
+          if (offer != null) ...[
             const SizedBox(height: 16),
             generateSection(
-              title: 'Дополнительные устройства',
+              title: '2. Выберите срок',
               items: [
                 _StoreCard(
-                  child: Row(
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
                     children: [
-                      Expanded(
-                        child: Text(
-                          'Включено: ${offer.includedDevices} · Доп.: $_extraDevices (макс. ${offer.extraDevicesMax})',
-                          style: AppTextStyle.subheadline.of(context),
+                      for (final p in offer.periods)
+                        _buildPeriodChip(
+                          context,
+                          p,
+                          p.periodId == _selectedPeriod?.periodId,
                         ),
-                      ),
-                      IconButton(
-                        onPressed: _extraDevices > 0 && !_loadingQuote
-                            ? () {
-                                setState(() => _extraDevices--);
-                                unawaited(_refreshQuote());
-                              }
-                            : null,
-                        icon: const Text('−', style: TextStyle(fontSize: 20)),
-                      ),
-                      IconButton(
-                        onPressed:
-                            _extraDevices < offer.extraDevicesMax &&
-                                !_loadingQuote
-                            ? () {
-                                setState(() => _extraDevices++);
-                                unawaited(_refreshQuote());
-                              }
-                            : null,
-                        icon: const GlyphIcon(AppGlyphs.add),
-                      ),
                     ],
                   ),
                 ),
               ],
             ),
+            if (offer.extraDevicesMax > 0) ...[
+              const SizedBox(height: 16),
+              _buildRenewalDevicesSection(context, offer),
+            ],
           ],
-        ],
-        const SizedBox(height: 16),
-        generateSection(
-          title: 'Промокод (необязательно)',
-          items: [
-            _StoreCard(
-              child: Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _promoController,
-                      decoration: const InputDecoration(
-                        labelText: 'Промокод',
-                        hintText: 'Если есть',
+          const SizedBox(height: 16),
+          generateSection(
+            title: 'Промокод (необязательно)',
+            items: [
+              _StoreCard(
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _promoController,
+                        decoration: const InputDecoration(
+                          labelText: 'Промокод',
+                          hintText: 'Если есть',
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 10),
-                  OutlinedButton(
-                    onPressed: _loadingQuote
-                        ? null
-                        : () {
-                            setState(
-                              () => _appliedPromo = _promoController.text.trim(),
-                            );
-                            unawaited(_refreshQuote());
-                          },
-                    child: const Text('Применить'),
-                  ),
-                ],
+                    const SizedBox(width: 10),
+                    OutlinedButton(
+                      onPressed: _loadingQuote
+                          ? null
+                          : () {
+                              setState(
+                                () => _appliedPromo = _promoController.text
+                                    .trim(),
+                              );
+                              unawaited(_refreshQuote());
+                            },
+                      child: const Text('Применить'),
+                    ),
+                  ],
+                ),
               ),
-            ),
-          ],
-        ),
+            ],
+          ),
+        ],
         if (quote != null) ...[
           const SizedBox(height: 16),
           generateSection(
@@ -682,6 +818,238 @@ class _LuckyStoreViewState extends ConsumerState<LuckyStoreView> {
     );
   }
 
+  Widget _buildRenewalDevicesSection(
+    BuildContext context,
+    LuckyCatalogOffer offer,
+  ) {
+    final cs = context.colorScheme;
+    final sub = _currentSub;
+    final plannedTotal = offer.includedDevices + _extraDevices;
+    final connected = sub?.devicesUsed;
+    final currentLimit = sub?.devicesLimit;
+    final tooFew = connected != null && connected > plannedTotal;
+    final neededExtra = connected != null
+        ? (connected - offer.includedDevices)
+              .clamp(0, offer.extraDevicesMax)
+              .toInt()
+        : 0;
+
+    return generateSection(
+      title: 'Дополнительные устройства',
+      items: [
+        _StoreCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Всего будет: $plannedTotal устр.',
+                          style: AppTextStyle.subheadline.of(
+                            context,
+                            emphasized: true,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'Включено: ${offer.includedDevices} · Доп.: $_extraDevices (макс. ${offer.extraDevicesMax})',
+                          style: AppTextStyle.footnote.of(context).copyWith(
+                            color: cs.onSurfaceVariant,
+                          ),
+                        ),
+                        if (connected != null) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            currentLimit != null && currentLimit > 0
+                                ? 'Сейчас подключено: $connected из $currentLimit'
+                                : 'Сейчас подключено: $connected',
+                            style: AppTextStyle.footnote.of(context).copyWith(
+                              color: tooFew ? cs.error : cs.primary,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: _extraDevices > 0 && !_loadingQuote
+                        ? () {
+                            setState(() => _extraDevices--);
+                            unawaited(_refreshQuote());
+                          }
+                        : null,
+                    icon: const Text('−', style: TextStyle(fontSize: 20)),
+                  ),
+                  IconButton(
+                    onPressed:
+                        _extraDevices < offer.extraDevicesMax && !_loadingQuote
+                        ? () {
+                            setState(() => _extraDevices++);
+                            unawaited(_refreshQuote());
+                          }
+                        : null,
+                    icon: const GlyphIcon(AppGlyphs.add),
+                  ),
+                ],
+              ),
+              if (tooFew) ...[
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: cs.errorContainer.withValues(alpha: 0.45),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        'Сейчас подключено $connected устр., а в новом лимите будет $plannedTotal. Добавьте доп. устройства или отвяжите лишние.',
+                        style: AppTextStyle.caption1.of(context).copyWith(
+                          color: cs.onErrorContainer,
+                        ),
+                      ),
+                      if (neededExtra > _extraDevices &&
+                          neededExtra <= offer.extraDevicesMax) ...[
+                        const SizedBox(height: 8),
+                        OutlinedButton(
+                          onPressed: _loadingQuote
+                              ? null
+                              : () {
+                                  setState(() => _extraDevices = neededExtra);
+                                  unawaited(_refreshQuote());
+                                },
+                          child: Text(
+                            'Выбрать под $connected устр. (+$neededExtra доп.)',
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildAddonsSection(BuildContext context) {
+    final cs = context.colorScheme;
+    final addon = _devicesAddonOffer;
+    final connected = _currentSub?.devicesUsed;
+    if (addon == null || !addon.isAvailable) {
+      return generateSection(
+        title: 'Докупить устройства',
+        items: [
+          _StoreCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  addon?.unavailableMessage ??
+                      'Достигнут максимальный лимит устройств для этой подписки.',
+                  style: AppTextStyle.subheadline.of(context),
+                ),
+                const SizedBox(height: 12),
+                OutlinedButton(
+                  onPressed: () {
+                    setState(() {
+                      _addonsMode = false;
+                      _quote = null;
+                    });
+                    unawaited(_refreshQuote());
+                  },
+                  child: const Text('Перейти к продлению'),
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
+    }
+
+    final currentLimit = addon.included + addon.extraNow;
+    final newLimit = currentLimit + _addonDevicesCount;
+    return generateSection(
+      title: 'Докупить устройства к текущей подписке',
+      items: [
+        _StoreCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Добавить: +$_addonDevicesCount устр. (станет $newLimit)',
+                          style: AppTextStyle.subheadline.of(
+                            context,
+                            emphasized: true,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          'Сейчас лимит: $currentLimit (вкл. ${addon.included} + доп. ${addon.extraNow}) · можно добавить до ${addon.canAdd}',
+                          style: AppTextStyle.footnote.of(context).copyWith(
+                            color: cs.onSurfaceVariant,
+                          ),
+                        ),
+                        if (connected != null) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            'Сейчас подключено: $connected из $currentLimit',
+                            style: AppTextStyle.footnote.of(context).copyWith(
+                              color: cs.primary,
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: 2),
+                        Text(
+                          'До конца срока: ${addon.days} дн.${addon.perDevice != null ? ' · ${addon.perDevice!.format()} / устр.' : ''}',
+                          style: AppTextStyle.footnote.of(context).copyWith(
+                            color: cs.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: _addonDevicesCount > 1 && !_loadingQuote
+                        ? () {
+                            setState(() => _addonDevicesCount--);
+                            unawaited(_refreshQuote());
+                          }
+                        : null,
+                    icon: const Text('−', style: TextStyle(fontSize: 20)),
+                  ),
+                  IconButton(
+                    onPressed:
+                        _addonDevicesCount < addon.canAdd && !_loadingQuote
+                        ? () {
+                            setState(() => _addonDevicesCount++);
+                            unawaited(_refreshQuote());
+                          }
+                        : null,
+                    icon: const GlyphIcon(AppGlyphs.add),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _buildTariffCard(
     BuildContext context,
     LuckyCatalogOffer o,
@@ -704,7 +1072,7 @@ class _LuckyStoreViewState extends ConsumerState<LuckyStoreView> {
             setState(() {
               _selectedOffer = o;
               _selectedPeriod = o.periods.first;
-              _extraDevices = 0;
+              _extraDevices = _suggestedExtraDevices(o, _currentSub);
             });
             unawaited(_refreshQuote());
           },

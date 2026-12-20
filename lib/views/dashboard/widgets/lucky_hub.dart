@@ -76,6 +76,7 @@ class _LuckyDashboardHubState extends ConsumerState<LuckyDashboardHub> {
         subscriptionId: sub != null ? int.tryParse(sub.id) : null,
         currentTitle: sub?.title,
         userEmail: snap.user?.email,
+        currentSubscription: sub,
       ),
     );
     if (purchased == true) {

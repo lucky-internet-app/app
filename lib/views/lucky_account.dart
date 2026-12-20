@@ -544,13 +544,20 @@ class _LuckyAccountViewState extends ConsumerState<LuckyAccountView> {
     }
   }
 
-  Future<void> _openStore({int? subscriptionId, String? title}) async {
+  Future<void> _openStore({
+    int? subscriptionId,
+    String? title,
+    LuckySubscription? subscription,
+    bool addonsOnly = false,
+  }) async {
     final purchased = await BaseNavigator.push<bool>(
       context,
       LuckyStoreView(
         subscriptionId: subscriptionId,
         currentTitle: title,
         userEmail: _user?.email,
+        currentSubscription: subscription,
+        initialAddonsMode: addonsOnly,
       ),
     );
     if (purchased == true && mounted) {
@@ -910,6 +917,7 @@ class _LuckyAccountViewState extends ConsumerState<LuckyAccountView> {
                                       _openStore(
                                         subscriptionId: int.tryParse(sub.id),
                                         title: sub.title,
+                                        subscription: sub,
                                       ),
                                     ),
                               child: const Text('Продлить'),
@@ -917,6 +925,23 @@ class _LuckyAccountViewState extends ConsumerState<LuckyAccountView> {
                           ),
                         ],
                       ),
+                      if (int.tryParse(sub.id) != null &&
+                          (sub.status ?? '').toLowerCase() != 'expired') ...[
+                        const SizedBox(height: 8),
+                        OutlinedButton(
+                          onPressed: _busy
+                              ? null
+                              : () => unawaited(
+                                  _openStore(
+                                    subscriptionId: int.tryParse(sub.id),
+                                    title: sub.title,
+                                    subscription: sub,
+                                    addonsOnly: true,
+                                  ),
+                                ),
+                          child: const Text('Докупить устройства'),
+                        ),
+                      ],
                     ],
                   ),
                 ),
