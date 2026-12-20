@@ -9,6 +9,7 @@ const luckySiteUrl = 'https://lucky-internet.com';
 const luckyCabinetUrl = 'https://lucky-internet.com/cabinet';
 const luckyBotUrl = 'https://t.me/luckyinternetbot';
 const luckyTelegramProxyConfigUrl = 'https://lucky-internet.com/custom/tg-auth.yaml';
+const luckyNewsFeedUrl = 'https://lucky-internet.com/custom/news.json';
 
 class LuckyApiException implements Exception {
   const LuckyApiException(this.message, {this.statusCode, this.code});
@@ -204,6 +205,40 @@ class LuckyAccountSnapshot {
       if (st == 'active' || st == 'trial' || st == 'enabled') return s;
     }
     return subscriptions.first;
+  }
+}
+
+class LuckyNewsItem {
+  const LuckyNewsItem({
+    required this.id,
+    required this.title,
+    required this.body,
+    this.badge,
+    this.date,
+    this.pinned = false,
+    this.imageUrl,
+    this.actionLabel,
+    this.actionUrl,
+    this.expiresAt,
+  });
+
+  final String id;
+  final String title;
+  final String body;
+  final String? badge;
+  final String? date;
+  final bool pinned;
+  final String? imageUrl;
+  final String? actionLabel;
+  final String? actionUrl;
+  final String? expiresAt;
+
+  bool get isExpired {
+    final raw = expiresAt;
+    if (raw == null || raw.isEmpty) return false;
+    final dt = DateTime.tryParse(raw);
+    if (dt == null) return false;
+    return dt.isBefore(DateTime.now());
   }
 }
 
@@ -1221,6 +1256,113 @@ class LuckyApiClient {
       }
     } catch (_) {}
     return null;
+  }
+
+  static const _seenNewsKey = 'lucky_news_seen_ids';
+  static const _dismissedBannerKey = 'lucky_news_dismissed_banner_ids';
+
+  final ValueNotifier<List<LuckyNewsItem>> newsNotifier = ValueNotifier(
+    const [],
+  );
+  final ValueNotifier<Set<String>> seenNewsIdsNotifier = ValueNotifier(
+    const {},
+  );
+  final ValueNotifier<Set<String>> dismissedBannerIdsNotifier = ValueNotifier(
+    const {},
+  );
+
+  int get unreadNewsCount {
+    final seen = seenNewsIdsNotifier.value;
+    var count = 0;
+    for (final item in newsNotifier.value) {
+      if (!seen.contains(item.id)) count++;
+    }
+    return count;
+  }
+
+  Future<void> _loadNewsPrefs() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      seenNewsIdsNotifier.value =
+          (prefs.getStringList(_seenNewsKey) ?? const []).toSet();
+      dismissedBannerIdsNotifier.value =
+          (prefs.getStringList(_dismissedBannerKey) ?? const []).toSet();
+    } catch (_) {}
+  }
+
+  Future<List<LuckyNewsItem>> refreshNews() async {
+    await _loadNewsPrefs();
+    try {
+      final response = await _dio.get<dynamic>(
+        luckyNewsFeedUrl,
+        options: Options(
+          receiveTimeout: const Duration(seconds: 6),
+          sendTimeout: const Duration(seconds: 6),
+          headers: const {'Accept': 'application/json'},
+        ),
+      );
+      if (response.statusCode == 200) {
+        dynamic data = response.data;
+        if (data is String) {
+          data = jsonDecode(data);
+        }
+        final rawList = switch (data) {
+          Map map when map['items'] is List => map['items'] as List,
+          List list => list,
+          _ => const <dynamic>[],
+        };
+        final items = <LuckyNewsItem>[];
+        for (final entry in rawList) {
+          if (entry is! Map) continue;
+          final map = Map<String, dynamic>.from(entry);
+          final id = _str(map['id']);
+          final title = _str(map['title']);
+          final body = _str(map['body']);
+          if (id == null || title == null || body == null) continue;
+          final item = LuckyNewsItem(
+            id: id,
+            title: title,
+            body: body,
+            badge: _str(map['badge']),
+            date: _str(map['date']),
+            pinned: map['pinned'] == true,
+            imageUrl: _str(map['image_url']),
+            actionLabel: _str(map['action_label']),
+            actionUrl: _str(map['action_url']),
+            expiresAt: _str(map['expires_at']),
+          );
+          if (!item.isExpired) items.add(item);
+        }
+        items.sort((a, b) {
+          if (a.pinned != b.pinned) return a.pinned ? -1 : 1;
+          return 0;
+        });
+        newsNotifier.value = items;
+        return items;
+      }
+    } catch (_) {}
+    return newsNotifier.value;
+  }
+
+  Future<void> markAllNewsSeen() async {
+    final ids = {
+      ...seenNewsIdsNotifier.value,
+      for (final item in newsNotifier.value) item.id,
+    };
+    seenNewsIdsNotifier.value = ids;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(_seenNewsKey, ids.toList());
+    } catch (_) {}
+  }
+
+  Future<void> dismissNewsBanner(String id) async {
+    final ids = {...dismissedBannerIdsNotifier.value, id};
+    dismissedBannerIdsNotifier.value = ids;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(_dismissedBannerKey, ids.toList());
+    } catch (_) {}
   }
 
   LuckySubscription _parseSubscription(

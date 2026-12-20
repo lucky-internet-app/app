@@ -24,6 +24,7 @@ import 'config/custom_resources.dart';
 import 'developer.dart';
 import 'disclaimer.dart';
 import 'lucky_account.dart';
+import 'lucky_news.dart';
 import 'lucky_store.dart';
 import 'theme.dart';
 
@@ -68,6 +69,7 @@ class _ToolViewState extends ConsumerState<ToolsView> {
         items: const [
           _LuckyAccountItem(),
           _LuckyStoreItem(),
+          _LuckyNewsItem(),
           _LuckyDiagnosticsItem(),
         ],
       ),
@@ -398,6 +400,35 @@ class _LuckyStoreItem extends ConsumerWidget {
         } else {
           unawaited(BaseNavigator.push(context, const LuckyAccountView()));
         }
+      },
+    );
+  }
+}
+
+class _LuckyNewsItem extends StatelessWidget {
+  const _LuckyNewsItem();
+
+  @override
+  Widget build(BuildContext context) {
+    final api = LuckyApiClient.instance;
+    return ValueListenableBuilder<List<LuckyNewsItem>>(
+      valueListenable: api.newsNotifier,
+      builder: (context, items, _) {
+        return ValueListenableBuilder<Set<String>>(
+          valueListenable: api.seenNewsIdsNotifier,
+          builder: (context, _, _) {
+            final unread = api.unreadNewsCount;
+            final subtitle = unread > 0
+                ? 'Активные розыгрыши и акции · Новых: $unread'
+                : 'Активные розыгрыши, призы и новости';
+            return ListItem.open(
+              leading: const GlyphIcon(AppGlyphs.sparkle),
+              title: const Text('Акции и конкурсы'),
+              subtitle: Text(subtitle),
+              widget: const LuckyNewsView(),
+            );
+          },
+        );
       },
     );
   }

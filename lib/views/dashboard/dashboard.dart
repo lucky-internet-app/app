@@ -6,6 +6,7 @@ import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/views/lucky_account.dart';
+import 'package:fl_clash/views/lucky_news.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -80,6 +81,13 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
             )
           : null,
       iconActions: [
+        if (!editing)
+          IconButtonData(
+            glyph: AppGlyphs.sparkle,
+            tooltip: 'Акции и конкурсы',
+            onPressed: () =>
+                unawaited(BaseNavigator.push(context, const LuckyNewsView())),
+          ),
         if (!editing)
           IconButtonData(
             glyph: AppGlyphs.account,

@@ -10,6 +10,7 @@ import 'package:fl_clash/services/lucky_api.dart';
 import 'package:fl_clash/services/lucky_diagnostics.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/ui/ui.dart';
+import 'package:fl_clash/views/lucky_news.dart';
 import 'package:fl_clash/views/lucky_store.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/services.dart';
@@ -978,6 +979,15 @@ class _LuckyAccountViewState extends ConsumerState<LuckyAccountView> {
         generateSection(
           title: 'Управление и оплата',
           items: [
+            ListItem(
+              leading: const GlyphIcon(AppGlyphs.sparkle),
+              title: const Text('Акции и конкурсы'),
+              subtitle: const Text('Активные розыгрыши, призы и бонусы'),
+              trailing: const GlyphIcon(AppGlyphs.chevronForward),
+              onTap: () => unawaited(
+                BaseNavigator.push(context, const LuckyNewsView()),
+              ),
+            ),
             ListItem(
               leading: const GlyphIcon(AppGlyphs.bolt),
               title: const Text('Тарифы и покупка подписки'),

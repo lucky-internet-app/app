@@ -7,6 +7,7 @@ import 'package:fl_clash/services/lucky_api.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/ui/ui.dart';
 import 'package:fl_clash/views/lucky_account.dart';
+import 'package:fl_clash/views/lucky_news.dart';
 import 'package:fl_clash/views/lucky_store.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -18,6 +19,7 @@ const _updateCheckIntervalMs = 24 * 60 * 60 * 1000;
 final ValueNotifier<Map<String, dynamic>?> _availableReleaseNotifier =
     ValueNotifier(null);
 bool _snapshotBootstrapped = false;
+bool _newsBootstrapped = false;
 bool _updateCheckScheduled = false;
 String? _dismissedReleaseTag;
 
@@ -35,6 +37,10 @@ class _LuckyDashboardHubState extends ConsumerState<LuckyDashboardHub> {
     if (!_snapshotBootstrapped) {
       _snapshotBootstrapped = true;
       unawaited(LuckyApiClient.instance.refreshSnapshot());
+    }
+    if (!_newsBootstrapped) {
+      _newsBootstrapped = true;
+      unawaited(LuckyApiClient.instance.refreshNews());
     }
     if (!_updateCheckScheduled) {
       _updateCheckScheduled = true;
@@ -166,6 +172,43 @@ class _LuckyDashboardHubState extends ConsumerState<LuckyDashboardHub> {
                       BaseNavigator.push(context, const LuckyAccountView()),
                     ),
                   ),
+                ValueListenableBuilder<List<LuckyNewsItem>>(
+                  valueListenable: LuckyApiClient.instance.newsNotifier,
+                  builder: (context, items, _) {
+                    return ValueListenableBuilder<Set<String>>(
+                      valueListenable:
+                          LuckyApiClient.instance.dismissedBannerIdsNotifier,
+                      builder: (context, dismissed, _) {
+                        LuckyNewsItem? pinned;
+                        for (final item in items) {
+                          if (item.pinned && !dismissed.contains(item.id)) {
+                            pinned = item;
+                            break;
+                          }
+                        }
+                        if (pinned == null) return const SizedBox.shrink();
+                        final bannerItem = pinned;
+                        return Padding(
+                          padding: const EdgeInsets.only(top: 10),
+                          child: _PinnedContestBanner(
+                            item: bannerItem,
+                            onOpen: () => unawaited(
+                              BaseNavigator.push(
+                                context,
+                                const LuckyNewsView(),
+                              ),
+                            ),
+                            onDismiss: () => unawaited(
+                              LuckyApiClient.instance.dismissNewsBanner(
+                                bannerItem.id,
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    );
+                  },
+                ),
               ],
             );
           },
@@ -495,6 +538,73 @@ class _SubscriptionStatusCard extends StatelessWidget {
               FilledButton(onPressed: onRenew, child: Text(actionLabel))
             else
               OutlinedButton(onPressed: onRenew, child: Text(actionLabel)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PinnedContestBanner extends StatelessWidget {
+  const _PinnedContestBanner({
+    required this.item,
+    required this.onOpen,
+    required this.onDismiss,
+  });
+
+  final LuckyNewsItem item;
+  final VoidCallback onOpen;
+  final VoidCallback onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = context.colorScheme;
+    final prefix = item.badge != null ? '${item.badge} · ' : '';
+    return InkWell(
+      borderRadius: BorderRadius.circular(16),
+      onTap: onOpen,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        decoration: BoxDecoration(
+          color: cs.primaryContainer.withValues(alpha: 0.28),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: cs.primary.withValues(alpha: 0.45)),
+        ),
+        child: Row(
+          children: [
+            GlyphIcon(AppGlyphs.sparkle, color: cs.primary),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '$prefix${item.title}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTextStyle.subheadline.of(
+                      context,
+                      emphasized: true,
+                    ),
+                  ),
+                  Text(
+                    item.body,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTextStyle.caption1.of(context).copyWith(
+                      color: cs.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 6),
+            TextButton(onPressed: onOpen, child: const Text('Открыть')),
+            IconButton(
+              tooltip: 'Скрыть',
+              icon: const GlyphIcon(AppGlyphs.close, size: 18),
+              onPressed: onDismiss,
+            ),
           ],
         ),
       ),
