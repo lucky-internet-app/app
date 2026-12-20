@@ -19,6 +19,59 @@ class ProfilesAction extends _$ProfilesAction {
     }
   }
 
+  static const tempTelegramAuthLabel = 'Telegram Auth (temp)';
+
+  bool isTempTelegramProfile(Profile profile) {
+    return profile.label == tempTelegramAuthLabel ||
+        profile.url.contains('/custom/tg-auth.yaml');
+  }
+
+  Future<void> cleanupTempTelegramProfiles({
+    int? excludeId,
+    int? switchToProfileId,
+    bool stopCoreIfRunningTemp = false,
+  }) async {
+    final profiles = ref.read(profilesProvider);
+    final tempProfiles = [
+      for (final p in profiles)
+        if (isTempTelegramProfile(p) && p.id != excludeId) p,
+    ];
+    if (tempProfiles.isEmpty) return;
+
+    final tempIds = {for (final p in tempProfiles) p.id};
+    final currentId = ref.read(currentProfileIdProvider);
+    final runningTemp =
+        currentId != null &&
+        tempIds.contains(currentId) &&
+        ref.read(isStartProvider);
+
+    if (stopCoreIfRunningTemp && runningTemp) {
+      await ref.read(setupActionProvider.notifier).setRunning(false);
+    }
+
+    for (final temp in tempProfiles) {
+      await deleteProfile(temp.id);
+    }
+
+    final remaining = ref.read(profilesProvider);
+    int? targetId;
+    if (switchToProfileId != null &&
+        remaining.any((p) => p.id == switchToProfileId)) {
+      targetId = switchToProfileId;
+    } else if (remaining.isNotEmpty) {
+      final afterCurrent = ref.read(currentProfileIdProvider);
+      targetId =
+          (afterCurrent != null && remaining.any((p) => p.id == afterCurrent))
+          ? afterCurrent
+          : remaining.first.id;
+    }
+
+    if (targetId != null) {
+      ref.read(currentProfileIdProvider.notifier).value = targetId;
+      await ref.read(setupActionProvider.notifier).applyProfile(force: true);
+    }
+  }
+
   Future<void> deleteProfile(int id) async {
     await ref.read(profilesProvider.notifier).del(id);
     await clearEffect(id);
@@ -571,6 +624,12 @@ class ProfilesAction extends _$ProfilesAction {
     );
     if (profile != null) {
       putProfile(profile);
+      if (!isTempTelegramProfile(profile)) {
+        await cleanupTempTelegramProfiles(
+          switchToProfileId: profile.id,
+          stopCoreIfRunningTemp: true,
+        );
+      }
       noticeDeviceHeaders(profile, manual: true);
     }
     return profile;

@@ -39,6 +39,7 @@ class _LuckyAccountViewState extends ConsumerState<LuckyAccountView> {
   LuckyTrialInfo _trial = const LuckyTrialInfo(available: false);
   final Map<String, List<LuckyDevice>> _devicesBySub = {};
 
+  late final ProfilesAction _profilesAction;
   LuckyTelegramAuth? _pendingTelegram;
   Timer? _telegramPollTimer;
   Timer? _tempProxyTimeout;
@@ -49,6 +50,10 @@ class _LuckyAccountViewState extends ConsumerState<LuckyAccountView> {
   @override
   void initState() {
     super.initState();
+    _profilesAction = ref.read(profilesActionProvider.notifier);
+    unawaited(
+      _profilesAction.cleanupTempTelegramProfiles(stopCoreIfRunningTemp: true),
+    );
     unawaited(_loadAccount());
   }
 
@@ -57,7 +62,15 @@ class _LuckyAccountViewState extends ConsumerState<LuckyAccountView> {
     _telegramPollTimer?.cancel();
     _tempProxyTimeout?.cancel();
     if (_tempProxyProfileId != null) {
-      unawaited(_cleanupTempTelegramProxy());
+      final prevId = _previousProfileId;
+      _tempProxyProfileId = null;
+      _previousProfileId = null;
+      unawaited(
+        _profilesAction.cleanupTempTelegramProfiles(
+          switchToProfileId: prevId,
+          stopCoreIfRunningTemp: true,
+        ),
+      );
     }
     _emailController.dispose();
     _passwordController.dispose();
@@ -118,7 +131,11 @@ class _LuckyAccountViewState extends ConsumerState<LuckyAccountView> {
           (s) => s.subscriptionUrl != null && s.subscriptionUrl!.isNotEmpty,
         );
         if (firstWithUrl.isNotEmpty) {
-          await _syncSubscription(firstWithUrl.first, silentIfExists: true);
+          await _syncSubscription(
+            firstWithUrl.first,
+            silentIfExists: true,
+            selectAsCurrent: true,
+          );
         }
       }
     } catch (e) {
@@ -135,16 +152,28 @@ class _LuckyAccountViewState extends ConsumerState<LuckyAccountView> {
     final yaml = await _api.fetchTelegramAuthProxyConfig();
     if (yaml == null || !mounted) return false;
     try {
-      final profile = await Profile.normal(label: 'Telegram Auth (temp)')
-          .saveFile(
+      final profile =
+          await Profile.normal(
+            label: ProfilesAction.tempTelegramAuthLabel,
+          ).saveFile(
             Uint8List.fromList(utf8.encode(yaml)),
             validate: (path, key) =>
                 ref.read(coreHandlerProvider).validateProfile(path, key),
           );
       if (!mounted) return false;
-      _previousProfileId = ref.read(currentProfileIdProvider);
+      final currentId = ref.read(currentProfileIdProvider);
+      final currentProfile = currentId == null
+          ? null
+          : ref.read(profilesProvider).getProfile(currentId);
+      _previousProfileId =
+          (currentProfile != null &&
+              !_profilesAction.isTempTelegramProfile(currentProfile))
+          ? currentId
+          : null;
       _tempProxyProfileId = profile.id;
-      ref.read(profilesActionProvider.notifier).putProfile(profile);
+      await _profilesAction.cleanupTempTelegramProfiles(excludeId: profile.id);
+      if (!mounted) return false;
+      _profilesAction.putProfile(profile);
       ref.read(currentProfileIdProvider.notifier).value = profile.id;
       await ref.read(setupActionProvider.notifier).applyProfile(force: true);
       await ref
@@ -171,25 +200,14 @@ class _LuckyAccountViewState extends ConsumerState<LuckyAccountView> {
   Future<void> _cleanupTempTelegramProxy({bool restorePrevious = true}) async {
     _tempProxyTimeout?.cancel();
     _tempProxyTimeout = null;
-    final tempId = _tempProxyProfileId;
     final prevId = _previousProfileId;
     _tempProxyProfileId = null;
     _previousProfileId = null;
-    if (tempId == null) return;
     try {
-      if (ref.read(isStartProvider)) {
-        await ref.read(setupActionProvider.notifier).setRunning(false);
-      }
-      await ref.read(profilesActionProvider.notifier).deleteProfile(tempId);
-      if (restorePrevious && prevId != null) {
-        final exists = ref.read(profilesProvider).any((p) => p.id == prevId);
-        if (exists) {
-          ref.read(currentProfileIdProvider.notifier).value = prevId;
-          await ref
-              .read(setupActionProvider.notifier)
-              .applyProfile(force: true);
-        }
-      }
+      await _profilesAction.cleanupTempTelegramProfiles(
+        switchToProfileId: restorePrevious ? prevId : null,
+        stopCoreIfRunningTemp: true,
+      );
     } catch (_) {}
   }
 
@@ -247,13 +265,21 @@ class _LuckyAccountViewState extends ConsumerState<LuckyAccountView> {
       if (!mounted) return;
       if (res.isConfirmed) {
         _cancelTelegramPolling(cleanupProxy: false);
-        await _cleanupTempTelegramProxy(restorePrevious: false);
+        final prevId = _previousProfileId;
+        _tempProxyTimeout?.cancel();
+        _tempProxyTimeout = null;
+        _tempProxyProfileId = null;
+        _previousProfileId = null;
         if (!mounted) return;
         context.showNotifier(
           'Вход через Telegram выполнен',
           level: MessageLevel.success,
         );
         await _loadAccount(autoSyncFirst: true);
+        await _profilesAction.cleanupTempTelegramProfiles(
+          switchToProfileId: prevId,
+          stopCoreIfRunningTemp: true,
+        );
       } else if (res.isTotpRequired && res.challenge != null) {
         _cancelTelegramPolling();
         setState(() {
@@ -359,6 +385,7 @@ class _LuckyAccountViewState extends ConsumerState<LuckyAccountView> {
   Future<void> _syncSubscription(
     LuckySubscription sub, {
     bool silentIfExists = false,
+    bool selectAsCurrent = false,
   }) async {
     final url = sub.subscriptionUrl;
     if (url == null || url.isEmpty) {
@@ -380,9 +407,7 @@ class _LuckyAccountViewState extends ConsumerState<LuckyAccountView> {
       }
       if (existing != null) {
         if (!silentIfExists) {
-          await ref
-              .read(profilesActionProvider.notifier)
-              .updateProfile(existing, showLoading: true);
+          await _profilesAction.updateProfile(existing, showLoading: true);
           if (mounted) {
             context.showNotifier(
               'Подписка «${existing.realLabel}» обновлена',
@@ -390,10 +415,36 @@ class _LuckyAccountViewState extends ConsumerState<LuckyAccountView> {
             );
           }
         }
+        if (mounted && selectAsCurrent) {
+          final hasTemp = ref
+              .read(profilesProvider)
+              .any(_profilesAction.isTempTelegramProfile);
+          if (hasTemp) {
+            await _profilesAction.cleanupTempTelegramProfiles(
+              switchToProfileId: existing.id,
+              stopCoreIfRunningTemp: true,
+            );
+          } else if (ref.read(currentProfileIdProvider) != existing.id) {
+            ref.read(currentProfileIdProvider.notifier).value = existing.id;
+            await ref
+                .read(setupActionProvider.notifier)
+                .applyProfile(force: true);
+          }
+        }
       } else {
-        final added = await ref
-            .read(profilesActionProvider.notifier)
-            .addProfileFromLink(url, label: sub.title, showProfiles: false);
+        final added = await _profilesAction.addProfileFromLink(
+          url,
+          label: sub.title,
+          showProfiles: false,
+        );
+        if (mounted && added != null && selectAsCurrent) {
+          if (ref.read(currentProfileIdProvider) != added.id) {
+            ref.read(currentProfileIdProvider.notifier).value = added.id;
+            await ref
+                .read(setupActionProvider.notifier)
+                .applyProfile(force: true);
+          }
+        }
         if (mounted && added != null) {
           context.showNotifier(
             'Подписка «${added.realLabel}» добавлена в приложение',
