@@ -31,12 +31,18 @@ class LuckyDashboardHub extends ConsumerStatefulWidget {
 }
 
 class _LuckyDashboardHubState extends ConsumerState<LuckyDashboardHub> {
+  bool _claimingBonus = false;
+
   @override
   void initState() {
     super.initState();
     if (!_snapshotBootstrapped) {
       _snapshotBootstrapped = true;
-      unawaited(LuckyApiClient.instance.refreshSnapshot(includeReferral: true));
+      unawaited(
+        LuckyApiClient.instance
+            .refreshSnapshot(includeReferral: true)
+            .then((_) => LuckyApiClient.instance.refreshAppBonus()),
+      );
     }
     if (!_newsBootstrapped) {
       _newsBootstrapped = true;
@@ -45,6 +51,22 @@ class _LuckyDashboardHubState extends ConsumerState<LuckyDashboardHub> {
     if (!_updateCheckScheduled) {
       _updateCheckScheduled = true;
       unawaited(_silentDailyUpdateCheck());
+    }
+  }
+
+  Future<void> _claimAppBonus(LuckySubscription sub) async {
+    if (_claimingBonus) return;
+    setState(() => _claimingBonus = true);
+    try {
+      final msg = await LuckyApiClient.instance.claimAppBonus(sub);
+      if (!mounted) return;
+      context.showNotifier(msg, level: MessageLevel.success);
+      unawaited(ref.read(profilesActionProvider.notifier).autoUpdateProfiles());
+    } catch (e) {
+      if (!mounted) return;
+      context.showNotifier(e.toString(), level: MessageLevel.error);
+    } finally {
+      if (mounted) setState(() => _claimingBonus = false);
     }
   }
 
@@ -173,6 +195,23 @@ class _LuckyDashboardHubState extends ConsumerState<LuckyDashboardHub> {
                       BaseNavigator.push(context, const LuckyAccountView()),
                     ),
                   ),
+                ValueListenableBuilder<LuckyAppBonus?>(
+                  valueListenable: LuckyApiClient.instance.appBonusNotifier,
+                  builder: (context, bonus, _) {
+                    final sub = snap?.primarySubscription;
+                    if (bonus == null || sub == null) {
+                      return const SizedBox.shrink();
+                    }
+                    return Padding(
+                      padding: const EdgeInsets.only(top: 10),
+                      child: _AppBonusBanner(
+                        bonus: bonus,
+                        busy: _claimingBonus,
+                        onClaim: () => unawaited(_claimAppBonus(sub)),
+                      ),
+                    );
+                  },
+                ),
                 ValueListenableBuilder<List<LuckyNewsItem>>(
                   valueListenable: LuckyApiClient.instance.newsNotifier,
                   builder: (context, items, _) {
@@ -541,6 +580,62 @@ class _SubscriptionStatusCard extends StatelessWidget {
               OutlinedButton(onPressed: onRenew, child: Text(actionLabel)),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _AppBonusBanner extends StatelessWidget {
+  const _AppBonusBanner({
+    required this.bonus,
+    required this.busy,
+    required this.onClaim,
+  });
+
+  final LuckyAppBonus bonus;
+  final bool busy;
+  final VoidCallback onClaim;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = context.colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: cs.primaryContainer.withValues(alpha: 0.35),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: cs.primary.withValues(alpha: 0.55)),
+      ),
+      child: Row(
+        children: [
+          GlyphIcon(AppGlyphs.sparkle, color: cs.primary),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  bonus.title,
+                  style: AppTextStyle.subheadline.of(context, emphasized: true),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  bonus.subtitle,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTextStyle.caption1.of(context).copyWith(
+                    color: cs.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          FilledButton(
+            onPressed: busy ? null : onClaim,
+            child: Text(busy ? '…' : 'Забрать'),
+          ),
+        ],
       ),
     );
   }

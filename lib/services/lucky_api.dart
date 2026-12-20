@@ -216,6 +216,20 @@ class LuckyAccountSnapshot {
   }
 }
 
+class LuckyAppBonus {
+  const LuckyAppBonus({
+    required this.code,
+    required this.days,
+    required this.title,
+    required this.subtitle,
+  });
+
+  final String code;
+  final int days;
+  final String title;
+  final String subtitle;
+}
+
 class LuckyNewsItem {
   const LuckyNewsItem({
     required this.id,
@@ -770,6 +784,7 @@ class LuckyApiClient {
     } catch (_) {}
     await clearSession();
     snapshotNotifier.value = const LuckyAccountSnapshot();
+    appBonusNotifier.value = null;
   }
 
   final ValueNotifier<LuckyAccountSnapshot?> snapshotNotifier = ValueNotifier(
@@ -981,19 +996,41 @@ class LuckyApiClient {
   }
 
   Future<String> activatePromo(String code, {String? subscriptionId}) async {
+    final parsedSubId = subscriptionId != null
+        ? int.tryParse(subscriptionId.trim())
+        : null;
     final data = await _request(
       'POST',
       '/api/client/m/promo/activate',
       data: {
         'code': code.trim(),
-        if (subscriptionId != null && subscriptionId.isNotEmpty)
+        if (parsedSubId != null)
+          'subscription_id': parsedSubId
+        else if (subscriptionId != null && subscriptionId.isNotEmpty)
           'subscription_id': subscriptionId,
       },
     );
     if (data is Map) {
+      final addedDays = _int(data['days']);
+      if (addedDays != null && addedDays > 0) {
+        return 'Промокод применён: +$addedDays дн. к подписке!';
+      }
       return _str(data['message']) ?? 'Промокод успешно активирован';
     }
     return 'Промокод успешно активирован';
+  }
+
+  Future<bool> checkPromoEligible(String code) async {
+    try {
+      await _request(
+        'POST',
+        '/api/client/m/promo/check',
+        data: {'code': code.trim()},
+      );
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<LuckyCatalog> getCatalog() async {
@@ -1400,7 +1437,10 @@ class LuckyApiClient {
 
   static const _seenNewsKey = 'lucky_news_seen_ids';
   static const _dismissedBannerKey = 'lucky_news_dismissed_banner_ids';
+  static const _claimedBonusCodesKey = 'lucky_app_bonus_claimed_codes';
 
+  LuckyAppBonus? _configuredAppBonus;
+  final ValueNotifier<LuckyAppBonus?> appBonusNotifier = ValueNotifier(null);
   final ValueNotifier<List<LuckyNewsItem>> newsNotifier = ValueNotifier(
     const [],
   );
@@ -1446,6 +1486,25 @@ class LuckyApiClient {
         if (data is String) {
           data = jsonDecode(data);
         }
+        if (data is Map && data['app_bonus'] is Map) {
+          final b = Map<String, dynamic>.from(data['app_bonus'] as Map);
+          final code = _str(b['code']);
+          final days = _int(b['days']) ?? 3;
+          if (code != null && code.isNotEmpty) {
+            _configuredAppBonus = LuckyAppBonus(
+              code: code,
+              days: days,
+              title: _str(b['title']) ?? 'Подарок за приложение: +$days дн.',
+              subtitle:
+                  _str(b['subtitle']) ??
+                  'Разовый бонус за установку Lucky Internet',
+            );
+          } else {
+            _configuredAppBonus = null;
+          }
+        } else {
+          _configuredAppBonus = null;
+        }
         final rawList = switch (data) {
           Map map when map['items'] is List => map['items'] as List,
           List list => list,
@@ -1478,10 +1537,67 @@ class LuckyApiClient {
           return 0;
         });
         newsNotifier.value = items;
+        unawaited(refreshAppBonus());
         return items;
       }
     } catch (_) {}
     return newsNotifier.value;
+  }
+
+  Future<void> refreshAppBonus() async {
+    final bonus = _configuredAppBonus;
+    final snap = snapshotNotifier.value;
+    final sub = snap?.primarySubscription;
+    if (bonus == null || snap == null || !snap.isLoggedIn || sub == null) {
+      appBonusNotifier.value = null;
+      return;
+    }
+    final statusLower = (sub.status ?? '').toLowerCase();
+    if (statusLower == 'expired' || statusLower == 'disabled') {
+      appBonusNotifier.value = null;
+      return;
+    }
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final claimed = prefs.getStringList(_claimedBonusCodesKey) ?? const [];
+      if (claimed.contains('${snap.user!.id}:${bonus.code}')) {
+        appBonusNotifier.value = null;
+        return;
+      }
+    } catch (_) {}
+    final eligible = await checkPromoEligible(bonus.code);
+    appBonusNotifier.value = eligible ? bonus : null;
+  }
+
+  Future<String> claimAppBonus(LuckySubscription sub) async {
+    final bonus = appBonusNotifier.value ?? _configuredAppBonus;
+    if (bonus == null) {
+      throw const LuckyApiException('Бонус сейчас недоступен');
+    }
+    final userId = snapshotNotifier.value?.user?.id ?? '';
+    try {
+      final msg = await activatePromo(bonus.code, subscriptionId: sub.id);
+      await _markBonusClaimed(userId, bonus.code);
+      appBonusNotifier.value = null;
+      unawaited(refreshSnapshot(includeReferral: true));
+      return msg;
+    } on LuckyApiException catch (e) {
+      if (e.code == 'promo.already_used') {
+        await _markBonusClaimed(userId, bonus.code);
+        appBonusNotifier.value = null;
+      }
+      rethrow;
+    }
+  }
+
+  Future<void> _markBonusClaimed(String userId, String code) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final list = (prefs.getStringList(_claimedBonusCodesKey) ?? const [])
+          .toSet();
+      list.add('$userId:$code');
+      await prefs.setStringList(_claimedBonusCodesKey, list.toList());
+    } catch (_) {}
   }
 
   Future<void> markAllNewsSeen() async {

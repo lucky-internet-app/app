@@ -141,6 +141,7 @@ class _LuckyAccountViewState extends ConsumerState<LuckyAccountView> {
           referral: referral,
         ),
       );
+      unawaited(_api.refreshAppBonus());
       setState(() {
         _user = user;
         _subscriptions = subs;
@@ -526,6 +527,21 @@ class _LuckyAccountViewState extends ConsumerState<LuckyAccountView> {
     }
   }
 
+  Future<void> _claimAppBonus(LuckySubscription sub) async {
+    setState(() => _busy = true);
+    try {
+      final msg = await _api.claimAppBonus(sub);
+      if (!mounted) return;
+      context.showNotifier(msg, level: MessageLevel.success);
+      await _loadAccount();
+    } catch (e) {
+      if (!mounted) return;
+      context.showNotifier(e.toString(), level: MessageLevel.error);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _activatePromo() async {
     final code = _promoController.text.trim();
     if (code.isEmpty) return;
@@ -827,6 +843,66 @@ class _LuckyAccountViewState extends ConsumerState<LuckyAccountView> {
               ),
             ),
           ],
+        ),
+        ValueListenableBuilder<LuckyAppBonus?>(
+          valueListenable: _api.appBonusNotifier,
+          builder: (context, bonus, _) {
+            final primary = _subscriptions.isNotEmpty
+                ? _subscriptions.firstWhere(
+                    (s) => (s.status ?? '').toLowerCase() != 'expired',
+                    orElse: () => _subscriptions.first,
+                  )
+                : null;
+            if (bonus == null ||
+                primary == null ||
+                (primary.status ?? '').toLowerCase() == 'expired') {
+              return const SizedBox.shrink();
+            }
+            return Padding(
+              padding: const EdgeInsets.only(top: 16),
+              child: generateSection(
+                title: 'Бонус за приложение',
+                items: [
+                  _SectionCard(
+                    child: Row(
+                      children: [
+                        GlyphIcon(AppGlyphs.sparkle, color: cs.primary),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                bonus.title,
+                                style: AppTextStyle.subheadline.of(
+                                  context,
+                                  emphasized: true,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                bonus.subtitle,
+                                style: AppTextStyle.footnote
+                                    .of(context)
+                                    .copyWith(color: cs.onSurfaceVariant),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        FilledButton(
+                          onPressed: _busy
+                              ? null
+                              : () => unawaited(_claimAppBonus(primary)),
+                          child: const Text('Забрать'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
         ),
         const SizedBox(height: 16),
         if (_subscriptions.isEmpty)
