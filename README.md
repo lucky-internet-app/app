@@ -1,157 +1,71 @@
-<div>
-
-[**English**](README_EN.md) · [**中文**](README_ZH.md)
-
-</div>
-
-## FlClashX
-
-[![Downloads](https://img.shields.io/github/downloads/flclashx/FlClashX/total?style=flat-square&logo=github)](https://github.com/flclashx/FlClashX/releases/)
-[![Last Version](https://img.shields.io/github/release/flclashx/FlClashX/all.svg?style=flat-square)](https://github.com/flclashx/FlClashX/releases/)
-[![License](https://img.shields.io/github/license/flclashx/FlClashX?style=flat-square)](LICENSE)
-
-[![Channel](https://img.shields.io/badge/Telegram-Chat-blue?style=flat-square&logo=telegram)](https://t.me/FlClashX)
-
-Форк многоплатформенного прокси-клиента [FlClash](https://github.com/chen08209/FlClash) на основе Mihomo, простого и удобного в использовании, с открытым исходным кодом и без рекламы. Сделан для VPN-сервисов: подписка управляет видом и настройками приложения через заголовки ответа панели.
-
-Десктопный вид:
-
-<p style="text-align: center;">
-    <img alt="desktop" src="snapshots/desktop.gif">
+<p align="center">
+  <img src="assets/images/icon.png" alt="Lucky Internet" width="112" height="112" />
 </p>
 
-Мобильный вид:
+<h1 align="center">Lucky Internet</h1>
 
-<p style="text-align: center;">
-    <img alt="mobile" src="snapshots/mobile.gif">
+<p align="center">
+  Фирменный многоплатформенный VPN-клиент для сервиса <a href="https://lucky-internet.com">Lucky Internet</a> на базе ядра Mihomo.<br/>
+  <strong>Windows · Android · macOS</strong>
 </p>
 
-## Возможности
+<p align="center">
+  <a href="https://lucky-internet.com">Сайт</a> ·
+  <a href="https://lucky-internet.com/cabinet">Личный кабинет</a> ·
+  <a href="https://t.me/luckyinternetbot">Telegram-бот</a> ·
+  <a href="https://github.com/lucky-internet-app/app/releases/latest">Скачать последнюю версию</a>
+</p>
 
-В основе FlClash v0.9.2 и ядро mihomo v1.19.35, поэтому всё, что умеет оригинал, работает и здесь: профили по ссылке и из файла, встроенный редактор, скрипты переопределения, свои правила, прокси и группы, просмотр соединений, запросов, DNS и логов, резервные копии через WebDAV или файл, плитка быстрых настроек и Android TV, трей и горячие клавиши на десктопе. Сверху форк добавляет:
-
-### Для провайдера
-
-🧾 **Заголовки подписки `flclashx-*`:** вид приложения и вкладки прокси, набор и порядок карточек дашборда, фон, переключатели приложения, запасные адреса панели, название и логотип сервиса, кнопки продления и докупки трафика. Подробно на [flclashx.app](https://flclashx.app/#headers).
-
-🔒 **Настройки из подписки закреплены за провайдером:** ключи конфига (порты, режим, TUN, стек, MTU, маршруты, geo и другие) и заголовки применяются при каждом обновлении подписки и при переключении на профиль. Большинство из них пользователь может забрать себе, а потом вернуть настройку провайдера; списки приложений Android и набор карточек дашборда всегда следуют подписке.
-
-🪪 **HWID:** приложение отправляет `x-hwid`, `x-device-os`, `x-ver-os` и `x-device-model` (Remnawave и совместимые панели) и показывает диалоги, когда превышен лимит устройств или HWID не поддерживается.
-
-🧭 **Расширенный дашборд:** логотип и название сервиса в одну строку, тариф, выбранный сервер с флагом и IP, объявление, кнопки продления подписки и докупки трафика.
-
-⏰ **Уведомления об окончании подписки** за 3, 2, 1 день, в день окончания и после истечения, на всех платформах. Тап ведёт на страницу продления.
-
-🌐 **Из YAML подписки:** `flclashx-override` у группы GLOBAL, подписи серверов и групп (`serverDescription`, `groupDescription`), внешний контроллер и Zashboard.
-
-### Android
-
-📱 **120 Гц:** пока приложение на экране, дисплей работает на самой высокой частоте (90/120/144 Гц); в фоне частота возвращается системе.
-
-🔔 **Уведомление VPN** показывает только название сервиса из подписки (без него имя профиля) и, если включено в «Настройки → Общие», кнопку остановки.
-
-🎯 **Контроль доступа:** «Умный выбор» отправляет установленные российские приложения мимо VPN, а остальные в VPN. `tun.include-package` и `tun.exclude-package` из профиля действуют всегда и стоят выше ручного выбора приложений.
-
-🔗 **Ссылки `flclashx://install-config`** добавляют профиль сразу, без подтверждения, и приложение сообщает об этом.
-
-📺 **Android TV:** кнопка «Добавить профиль из буфера», выбор профиля, передача профиля с телефона по QR-коду.
-
-### Десктоп
-
-💻 **macOS:** режим «Прикрепить к строке меню»: окно открывается по клику на иконку в строке меню, значка в Dock нет.
-
-🇷🇺🇨🇳 **Windows:** русский и китайский языки в установщике.
-
-### Интерфейс
-
-🪟 **Стекло** на карточках дашборда, шторках, карточках и группах настроек; степень задаётся в настройках темы или ключом `app.glass` в заголовке `flclashx-view`.
-
-📊 **Дашборд:** карточку статуса и объявление можно переставлять; среди проверок доступности сервисов есть Госуслуги, Сбербанк, VK, Яндекс и Кинопоиск; качество IP текущего выхода.
-
-🧭 **Вкладка прокси:** поиск, режим, проверка задержки и сворачивание групп собраны в одну группу кнопок, остальное в меню «Ещё».
-
-🛠️ **Настройки по умолчанию:** поиск процессов включён, TUN включён, системный прокси выключен, прокси показаны списком, китайских пресетов нет.
-
-🗑️ **«Сброс приложения»** в общих настройках удаляет все профили, настройки и рабочую папку и закрывает приложение. Логи можно писать в файл.
-
-🌍 **Локализация:** переработанный русский язык, всего 7 языков.
-
-## Заголовки и параметры подписки
-
-Какие HTTP-заголовки ответа панели и YAML-параметры понимает приложение, с примерами и шаблоном для панели, описано на [flclashx.app](https://flclashx.app/#headers).
-
-Настройку, которую задаёт подписка, приложение показывает приглушённой. Пользователь может забрать её себе, и тогда обновления подписки и смена профиля её не трогают. Вернуть настройку провайдера можно правым кликом или долгим нажатием по строке, а все сразу пунктом «Вернуть настройки провайдера» в «Общие → Логи и диагностика».
-
-## Использование
-
-**Импорт профиля по ссылке.** Ссылка такого вида добавляет подписку в FlClashX сразу, без подтверждения. Схемы `clash://`, `clashmeta://`, `flclash://` и `clashx://` работают так же.
-
-```text
-flclashx://install-config?url=<ссылка на подписку в URL-кодировке>
-```
-
-**Автоматизация на Android.** Tasker, MacroDroid и похожие приложения могут запускать, останавливать и переключать VPN, открывая activity с одним из действий:
-
-```text
-com.follow.clashx.action.START
-com.follow.clashx.action.STOP
-com.follow.clashx.action.TOGGLE
-```
-
-С компьютера то же самое через adb:
-
-```bash
-adb shell am start -a com.follow.clashx.action.TOGGLE
-```
-
-**Иконка в трее на Linux.** Пакет `.deb` ставит зависимости сам. Для AppImage и `.rpm` установите AyatanaAppIndicator:
-
-```bash
-sudo apt-get install libayatana-appindicator3-1   # Debian и Ubuntu
-sudo dnf install libayatana-appindicator-gtk3     # Fedora
-```
-
-**Десктоп без пользователя.** Ядро запускается только после принятия дисклеймера. Где нажать на него некому, например в контейнере, задайте переменную окружения `FLCLASH_ACCEPT_DISCLAIMER=1`, и он будет принят при первом запуске.
+---
 
 ## Скачать
 
-Сборки лежат в [GitHub Releases](https://github.com/flclashx/FlClashX/releases).
+| Платформа | Вариант | Ссылка |
+| --- | --- | --- |
+| **Windows (64-bit)** | Установщик (`.exe`) | [lucky-internet.com/download/windows](https://lucky-internet.com/download/windows) |
+| **Windows (64-bit)** | Portable архив (`.zip`) | [lucky-internet.com/download/windows-zip](https://lucky-internet.com/download/windows-zip) |
+| **Android** | Основной APK (`arm64-v8a`) | [lucky-internet.com/download/android](https://lucky-internet.com/download/android) |
+| **Android** | Универсальный APK | [lucky-internet.com/download/android-universal](https://lucky-internet.com/download/android-universal) |
+| **macOS (Apple Silicon M1–M4)** | Образ (`.dmg`) | [lucky-internet.com/download/mac](https://lucky-internet.com/download/mac) |
+| **macOS (Intel)** | Образ (`.dmg`) | [lucky-internet.com/download/mac-intel](https://lucky-internet.com/download/mac-intel) |
 
-| Платформа | Пакеты |
-| --- | --- |
-| Android | APK для `arm64-v8a`, `armeabi-v7a` и `x86_64`; большинству телефонов нужен `arm64-v8a` |
-| Windows 10 и новее | Установщик (`.exe`) или портативный `.zip`, для x64 и ARM64 |
-| macOS 12 и новее | DMG для Apple Silicon и Intel |
-| Linux | `.deb`, `.rpm` и AppImage, для x64 и ARM64; в AUR пакеты `flclashx-bin` и `flclashx-git` |
+Все релизы и контрольные суммы SHA-256 доступны на странице [Releases](https://github.com/lucky-internet-app/app/releases/latest).
 
-<a href="https://github.com/flclashx/FlClashX/releases"><img alt="Get it on GitHub" src="snapshots/get-it-on-github.svg" width="200px"/></a>
+---
 
-## Сборка из исходников
+## Возможности
 
-Нужны [Flutter](https://docs.flutter.dev/get-started/install) 3.50, [Go](https://go.dev/dl/) 1.27 и [Rust](https://rustup.rs/), установленный через rustup. Каждая платформа собирается на своей системе, кроме Android, который собирается где угодно.
+- **Быстрый вход через Telegram** — работает даже без заранее включённого VPN (приложение автоматически поднимает временный прокси только для авторизации в Telegram и сразу удаляет его после входа).
+- **Автоматическая синхронизация подписки** — профиль, серверы и правила подтягиваются сразу после входа и обновляются сами.
+- **Управление подпиской и устройствами внутри приложения** — покупка, продление, докупка дополнительных устройств, активация бесплатного триала и промокодов.
+- **Умные автовыборы и правила** — автовыбор по пингу (Европа, Нидерланды для YouTube без рекламы, Германия), переключатель блокировки рекламы в 1 клик, отдельный режим мультистрима для OBS (Twitch и VK Live напрямую, YouTube Live через стабильную ноду).
+- **Реферальная программа 25%** — отслеживание приглашённых друзей и быстрая отправка ссылки прямо из приложения.
+- **Акции, конкурсы и автообновления** — раздел активных розыгрышей и автоматическая проверка новых версий с установкой внутри приложения.
+- **Быстрая диагностика** — копирование краткой сводки для поддержки в `@luckyinternetbot` в один клик.
+
+---
+
+## Частые вопросы
+
+### Windows показывает предупреждение SmartScreen («Система Windows защитила ваш компьютер»)
+Это стандартное предупреждение для новых open-source приложений без платной корпоративной подписи Microsoft. Нажмите **«Подробнее»** → **«Выполнить в любом случае»**. Все сборки собираются публично в GitHub Actions и сопровождаются `.sha256` файлами.
+
+### macOS пишет «Не удаётся проверить разработчика» или «Приложение повреждено»
+Перетащите `LuckyInternet.app` в папку **«Программы»**, затем один раз выполните в **Терминале**:
 
 ```bash
-git clone https://github.com/flclashx/FlClashX.git
-cd FlClashX
-flutter pub get
-dart setup.dart android   # или windows, macos, linux
+xattr -cr /Applications/LuckyInternet.app
 ```
 
-Пакеты появятся в `dist/`. Ядро на Go и библиотеки на Rust собираются вместе с Flutter-сборкой.
+После этого приложение будет запускаться обычным способом.
 
-| Платформа | Дополнительно |
-| --- | --- |
-| Android | Android SDK с NDK. `--arch arm64` собирает один ABI |
-| Windows | [Inno Setup](https://jrsoftware.org/isinfo.php) 6 для установщика |
-| macOS | Xcode и Node.js; скрипт ставит `create-dmg` через npm |
-| Linux | Debian или Ubuntu; скрипт ставит пакеты для сборки через apt и скачивает `appimagetool` |
+### Поддержка
+По любым вопросам пишите в наш Telegram-бот: [@luckyinternetbot](https://t.me/luckyinternetbot).
 
-Остальные параметры, например `--targets` для сборки только части форматов: `dart setup.dart --help`.
+---
 
-## Star
+## Лицензия и исходный код
 
-<p style="text-align: center;">
-Самый простой способ поддержать разработчиков — нажать на звездочку (⭐) в верхней части страницы.<br>
-Если хотите поддержать копеечкой, то можно <a href="https://t.me/tribute/app?startapp=dtyh">сделать это тут.</a></p>
-
-**TON USDT:** `UQDSfrJ_k1BdsknhdR_zj4T3Is3OdMylD8PnDJ9mxO35i-TE`
+Проект распространяется по лицензии **GPL-3.0** (см. [LICENSE](LICENSE)) и основан на открытых проектах:
+- [chen08209/FlClash](https://github.com/chen08209/FlClash)
+- [MetaCubeX/mihomo](https://github.com/MetaCubeX/mihomo)
