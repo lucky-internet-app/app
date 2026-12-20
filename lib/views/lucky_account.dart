@@ -829,20 +829,6 @@ class _SectionCard extends StatelessWidget {
 
   final Widget child;
 
-  Future<void> _openStore({int? subscriptionId, String? title}) async {
-    final purchased = await BaseNavigator.push<bool>(
-      context,
-      LuckyStoreView(
-        subscriptionId: subscriptionId,
-        currentTitle: title,
-        userEmail: _user?.email,
-      ),
-    );
-    if (purchased == true && mounted) {
-      await _loadAccount();
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     return DecoratedBox(
