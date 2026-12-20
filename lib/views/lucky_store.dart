@@ -10,6 +10,7 @@ import 'package:fl_clash/ui/ui.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 class LuckyStoreView extends ConsumerStatefulWidget {
   const LuckyStoreView({
@@ -156,6 +157,12 @@ class _LuckyStoreViewState extends ConsumerState<LuckyStoreView> {
     }
   }
 
+  Future<void> _launchExternal(String url) async {
+    final uri = Uri.tryParse(url);
+    if (uri == null) return;
+    await launchUrl(uri, mode: LaunchMode.externalApplication);
+  }
+
   Future<void> _startCheckout() async {
     final offer = _selectedOffer;
     final period = _selectedPeriod;
@@ -198,7 +205,7 @@ class _LuckyStoreViewState extends ConsumerState<LuckyStoreView> {
         _submitting = false;
       });
       if (res.isRedirect && res.payUrl != null) {
-        dialogs.openUrl(res.payUrl!);
+        unawaited(_launchExternal(res.payUrl!));
       }
       _startPaymentPolling(
         res.paymentId,
@@ -367,7 +374,7 @@ class _LuckyStoreViewState extends ConsumerState<LuckyStoreView> {
               const SizedBox(height: 18),
               if (payUrl != null && payUrl.isNotEmpty) ...[
                 FilledButton(
-                  onPressed: () => dialogs.openUrl(payUrl),
+                  onPressed: () => unawaited(_launchExternal(payUrl)),
                   child: const Text('Открыть страницу оплаты'),
                 ),
                 const SizedBox(height: 8),
@@ -407,7 +414,7 @@ class _LuckyStoreViewState extends ConsumerState<LuckyStoreView> {
               ),
               const SizedBox(height: 12),
               FilledButton(
-                onPressed: () => dialogs.openUrl(luckyCabinetUrl),
+                onPressed: () => unawaited(_launchExternal(luckyCabinetUrl)),
                 child: const Text('Открыть веб-кабинет'),
               ),
             ],

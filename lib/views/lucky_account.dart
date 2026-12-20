@@ -11,8 +11,10 @@ import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/ui/ui.dart';
 import 'package:fl_clash/views/lucky_store.dart';
 import 'package:fl_clash/widgets/widgets.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 class LuckyAccountView extends ConsumerStatefulWidget {
   const LuckyAccountView({super.key});
@@ -191,6 +193,21 @@ class _LuckyAccountViewState extends ConsumerState<LuckyAccountView> {
     } catch (_) {}
   }
 
+  Future<void> _launchExternal(String url) async {
+    final uri = Uri.tryParse(url);
+    if (uri == null) return;
+    final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!ok && mounted) {
+      await Clipboard.setData(ClipboardData(text: url));
+      if (mounted) {
+        context.showNotifier(
+          'Ссылка скопирована в буфер обмена',
+          level: MessageLevel.info,
+        );
+      }
+    }
+  }
+
   Future<void> _startTelegramLogin() async {
     _cancelTelegramPolling();
     setState(() {
@@ -207,7 +224,7 @@ class _LuckyAccountViewState extends ConsumerState<LuckyAccountView> {
         _pendingTelegram = auth;
         _busy = false;
       });
-      dialogs.openUrl(auth.botLink);
+      unawaited(_launchExternal(auth.botLink));
       _telegramPollTimer = Timer.periodic(
         const Duration(milliseconds: 2500),
         (_) => unawaited(_pollTelegramOnce()),
@@ -582,10 +599,26 @@ class _LuckyAccountViewState extends ConsumerState<LuckyAccountView> {
                       children: [
                         Expanded(
                           child: FilledButton(
-                            onPressed: () =>
-                                dialogs.openUrl(_pendingTelegram!.botLink),
+                            onPressed: () => unawaited(
+                              _launchExternal(_pendingTelegram!.botLink),
+                            ),
                             child: const Text('Открыть Telegram'),
                           ),
+                        ),
+                        const SizedBox(width: 8),
+                        OutlinedButton(
+                          onPressed: () async {
+                            await Clipboard.setData(
+                              ClipboardData(text: _pendingTelegram!.botLink),
+                            );
+                            if (mounted) {
+                              context.showNotifier(
+                                'Ссылка скопирована',
+                                level: MessageLevel.success,
+                              );
+                            }
+                          },
+                          child: const Text('Копировать'),
                         ),
                         const SizedBox(width: 8),
                         OutlinedButton(
@@ -648,14 +681,14 @@ class _LuckyAccountViewState extends ConsumerState<LuckyAccountView> {
               title: const Text('Открыть кабинет в браузере'),
               subtitle: const Text('lucky-internet.com/cabinet'),
               trailing: const GlyphIcon(AppGlyphs.openExternal),
-              onTap: () => dialogs.openUrl(luckyCabinetUrl),
+              onTap: () => unawaited(_launchExternal(luckyCabinetUrl)),
             ),
             ListItem(
               leading: const GlyphIcon(AppGlyphs.send),
               title: const Text('Telegram-бот Lucky Internet'),
               subtitle: const Text('@luckyinternetbot'),
               trailing: const GlyphIcon(AppGlyphs.openExternal),
-              onTap: () => dialogs.openUrl(luckyBotUrl),
+              onTap: () => unawaited(_launchExternal(luckyBotUrl)),
             ),
           ],
         ),
@@ -878,14 +911,14 @@ class _LuckyAccountViewState extends ConsumerState<LuckyAccountView> {
               title: const Text('Веб-кабинет и пополнение баланса'),
               subtitle: const Text('lucky-internet.com/cabinet'),
               trailing: const GlyphIcon(AppGlyphs.openExternal),
-              onTap: () => dialogs.openUrl(luckyCabinetUrl),
+              onTap: () => unawaited(_launchExternal(luckyCabinetUrl)),
             ),
             ListItem(
               leading: const GlyphIcon(AppGlyphs.send),
               title: const Text('Поддержка в Telegram'),
               subtitle: const Text('@luckyinternetbot'),
               trailing: const GlyphIcon(AppGlyphs.openExternal),
-              onTap: () => dialogs.openUrl(luckyBotUrl),
+              onTap: () => unawaited(_launchExternal(luckyBotUrl)),
             ),
           ],
         ),
