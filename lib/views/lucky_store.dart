@@ -580,30 +580,23 @@ class _LuckyStoreViewState extends ConsumerState<LuckyStoreView> {
             generateSection(
               title: 'Чек об оплате',
               items: [
-                _StoreCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (!method.receiptOptional || !_noReceipt)
-                        TextField(
-                          controller: _emailController,
-                          keyboardType: TextInputType.emailAddress,
-                          decoration: const InputDecoration(
-                            labelText: 'Email для чека',
-                            hintText: 'you@example.com',
-                          ),
-                        ),
-                      if (method.receiptOptional)
-                        CheckboxListTile(
-                          contentPadding: EdgeInsets.zero,
-                          value: _noReceipt,
-                          onChanged: (v) =>
-                              setState(() => _noReceipt = v ?? false),
-                          title: const Text('Не отправлять чек'),
-                        ),
-                    ],
+                if (!method.receiptOptional || !_noReceipt)
+                  _StoreCard(
+                    child: TextField(
+                      controller: _emailController,
+                      keyboardType: TextInputType.emailAddress,
+                      decoration: const InputDecoration(
+                        labelText: 'Email для чека',
+                        hintText: 'you@example.com',
+                      ),
+                    ),
                   ),
-                ),
+                if (method.receiptOptional)
+                  ListItem.checkbox(
+                    title: const Text('Не отправлять чек'),
+                    value: _noReceipt,
+                    onChanged: (v) => setState(() => _noReceipt = v ?? false),
+                  ),
               ],
             ),
           ],
