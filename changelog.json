@@ -1,0 +1,1088 @@
+{
+  "schemaVersion": 2,
+  "versions": [
+    {
+      "version": "0.5.12",
+      "tag": "v0.5.12",
+      "date": "2026-12-12",
+      "prerelease": false,
+      "groups": [
+        {
+          "type": "feat",
+          "entries": [
+            {
+              "id": "6fabf93",
+              "scope": "core",
+              "text": "mihomo v1.19.35: IPv6 fixes in TUN, DNS that recovers after a network change, domain sniffing that no longer switches itself off for an address, and a DNS setting that turns off Fake-IP mapping"
+            }
+          ]
+        },
+        {
+          "type": "fix",
+          "entries": [
+            {
+              "id": "1c4540f",
+              "scope": "windows",
+              "text": "Restart in the tray menu opens the app again instead of only closing it"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version": "0.5.11",
+      "tag": "v0.5.11",
+      "date": "2026-12-07",
+      "prerelease": false,
+      "groups": [
+        {
+          "type": "feat",
+          "entries": [
+            {
+              "id": "4b5be2a",
+              "scope": "proxies",
+              "text": "In the proxies list, a group whose last delay test timed out has an orange delay test button, so the groups behind the dashboard's timed-out count are easy to find"
+            },
+            {
+              "id": "8b4e67e",
+              "scope": "android",
+              "text": "An optional setting shows the live speed and the current server in the VPN notification, updated only while the screen is on"
+            }
+          ]
+        },
+        {
+          "type": "fix",
+          "entries": [
+            {
+              "id": "a3765ec",
+              "scope": "windows",
+              "text": "Flutter 3.50.2: fixes a Windows crash while rendering and freezes of the Linux window"
+            },
+            {
+              "id": "b1840c9",
+              "scope": "disclaimer",
+              "text": "The terms no longer claim the app sends crash reports to Firebase: it collects nothing"
+            },
+            {
+              "id": "bfdda45",
+              "scope": "ui",
+              "text": "Hovering the floating navigation bar with a mouse no longer shows a highlight that looks like a selection"
+            }
+          ]
+        },
+        {
+          "type": "perf",
+          "entries": [
+            {
+              "id": "c59ee5e",
+              "scope": "theme",
+              "text": "The Liquid Glass previews on the theme page are cheaper to draw"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version": "0.5.10",
+      "tag": "v0.5.10",
+      "date": "2026-12-02",
+      "prerelease": false,
+      "groups": [
+        {
+          "type": "feat",
+          "entries": [
+            {
+              "id": "ae45845",
+              "scope": "proxies",
+              "text": "The card of the proxy in use has a thin outline, so it stands out in a long list"
+            }
+          ]
+        },
+        {
+          "type": "fix",
+          "entries": [
+            {
+              "id": "1af2def",
+              "scope": "linux",
+              "text": "After a deb upgrade from 0.4 the install directory belongs to root again, so the Helper installs and TUN turns on — thanks to Samriel"
+            },
+            {
+              "id": "b141b04",
+              "scope": "linux",
+              "text": "On Linux with the proprietary NVIDIA driver the window shows the whole interface again instead of a corner of it — thanks to Samriel"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version": "0.5.9",
+      "tag": "v0.5.9",
+      "date": "2026-11-30",
+      "prerelease": false,
+      "groups": [
+        {
+          "type": "feat",
+          "entries": [
+            {
+              "id": "df60723",
+              "text": "Intel Macs on macOS 11.3 Big Sur get their own legacy DMG"
+            },
+            {
+              "id": "7438a79",
+              "scope": "providers",
+              "text": "Updating a subscription also picks up changed rule sets right away"
+            },
+            {
+              "id": "1226534",
+              "scope": "subscription",
+              "text": "Subscriptions download over HTTP/2 when the server supports it"
+            },
+            {
+              "id": "324c290",
+              "scope": "android",
+              "text": "A 1x1 home screen widget turns the VPN on and off and shows its state"
+            }
+          ]
+        },
+        {
+          "type": "fix",
+          "entries": [
+            {
+              "id": "107803f",
+              "scope": "headers",
+              "text": "The app colour no longer changes to the system accent when switching to a profile that does not set one"
+            },
+            {
+              "id": "36baa22",
+              "scope": "linux",
+              "text": "On Linux the Core started by the Helper reaches the app again instead of failing with EACCES, so the VPN turns on — thanks to libmur-dev"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version": "0.5.8",
+      "tag": "v0.5.8",
+      "date": "2026-11-18",
+      "prerelease": false,
+      "groups": [
+        {
+          "type": "feat",
+          "entries": [
+            {
+              "id": "df1c1fc",
+              "scope": "tray",
+              "text": "The tray menu has a Restart item again"
+            },
+            {
+              "id": "d10a072",
+              "scope": "headers",
+              "text": "flclashx-special: simple hides the fine settings, leaving the dashboard, proxies, profiles, logs and the basic settings"
+            },
+            {
+              "id": "b9ce19f",
+              "scope": "headers",
+              "text": "flclashx-special: onlytun keeps the system proxy off and out of the tray and hotkeys; noglobal frees its hotkey and gives Global back on a profile without it"
+            },
+            {
+              "id": "fb0e2bf",
+              "scope": "headers",
+              "text": "An Android TV identifies itself to the panel as AndroidTV, in x-device-os and the User-Agent"
+            }
+          ]
+        },
+        {
+          "type": "fix",
+          "entries": [
+            {
+              "id": "a9c3fb8",
+              "scope": "settings",
+              "text": "The filter presets and the excluded domains no longer show Chinese text, stored ones included"
+            },
+            {
+              "id": "dac14fd",
+              "scope": "dashboard",
+              "text": "A status card removed from the dashboard stays removed and no longer flashes at startup under denywidgets"
+            },
+            {
+              "id": "2f43844",
+              "scope": "dashboard",
+              "text": "The service list checks every enabled service as it opens; the card keeps checking only its own tiles"
+            },
+            {
+              "id": "9b4b58c",
+              "scope": "dashboard",
+              "text": "“All available” on the service card now speaks for every enabled service, not only the tiles shown — thanks to libmur-dev"
+            },
+            {
+              "id": "cbbd9f9",
+              "scope": "profiles",
+              "text": "A rule aimed at a group or proxy of the subscription is no longer marked invalid in the profile editor — thanks to libmur-dev"
+            },
+            {
+              "id": "18fa160",
+              "scope": "profiles",
+              "text": "MATCH-TARGET also replaces the subscription’s own MATCH rule — thanks to libmur-dev"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version": "0.5.7",
+      "tag": "v0.5.7",
+      "date": "2026-11-16",
+      "prerelease": false,
+      "groups": [
+        {
+          "type": "feat",
+          "entries": [
+            {
+              "id": "7117ff4",
+              "scope": "headers",
+              "text": "Theme, proxies page look, dashboard cards, app switches and the hideip and novibrate specials from a subscription apply only while its profile is selected, and the user's own settings come back on a profile that does not set them"
+            },
+            {
+              "id": "5a0ea2d",
+              "scope": "update",
+              "text": "An update that finished downloading is installed without downloading again after the dialog was closed, and the installer is removed from the cache once the update is in"
+            },
+            {
+              "id": "a58aab1",
+              "scope": "dashboard",
+              "text": "The status card shows the exit IP's country flag; with Hide IP on the app makes no IP checks at all and the flag comes from the server's name"
+            }
+          ]
+        },
+        {
+          "type": "fix",
+          "entries": [
+            {
+              "id": "11ae136",
+              "scope": "proxies",
+              "text": "With onegroup, Global mode shows the proxies page with its group headers instead of an empty page"
+            },
+            {
+              "id": "61e099c",
+              "scope": "dashboard",
+              "text": "A long announcement is shown in full on a wide window instead of spilling out of its card or losing lines"
+            },
+            {
+              "id": "1bc0f76",
+              "scope": "dashboard",
+              "text": "With providermode the dashboard stays a centered column on a wide window instead of stretching each card across a row"
+            },
+            {
+              "id": "d221a9c",
+              "scope": "core",
+              "text": "A proxy name a provider shares with a declared proxy always tests the provider's node instead of either one at random after a restart"
+            },
+            {
+              "id": "ae557e7",
+              "scope": "macos",
+              "text": "The macOS core is built with Go 1.26 again and runs on macOS 12 Monterey"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version": "0.5.6",
+      "tag": "v0.5.6",
+      "date": "2026-11-15",
+      "prerelease": false,
+      "groups": [
+        {
+          "type": "feat",
+          "entries": [
+            {
+              "id": "1e30319",
+              "scope": "dashboard",
+              "text": "The Core heartbeat is dark green while the Core runs, whatever the theme colour"
+            },
+            {
+              "id": "e007013",
+              "scope": "update",
+              "text": "Provider update manifests take a minVersion that makes the update required for older apps"
+            },
+            {
+              "id": "d608a21",
+              "scope": "headers",
+              "text": "flclashx-view takes proxies.hidetimeout to hide or show proxies that timed out"
+            },
+            {
+              "id": "4049f88",
+              "scope": "dashboard",
+              "text": "The service status card shows the outbound location, a flag and the node's name, instead of the IP"
+            },
+            {
+              "id": "641f761",
+              "scope": "android",
+              "text": "On Android, pulling the dashboard down updates the subscription and pulling the proxies page down tests the delays"
+            },
+            {
+              "id": "02bed3b",
+              "scope": "dashboard",
+              "text": "The extended dashboard is replaced by flclashx-special: providermode, which adds the provider's logo, name and a start button to the standard dashboard; app.board is no longer read"
+            }
+          ]
+        },
+        {
+          "type": "fix",
+          "entries": [
+            {
+              "id": "1a434eb",
+              "scope": "windows",
+              "text": "Self-update on Windows recognises installs upgraded from 0.4 instead of treating them as portable"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version": "0.5.5",
+      "tag": "v0.5.5",
+      "date": "2026-11-14",
+      "prerelease": false,
+      "groups": [
+        {
+          "type": "feat",
+          "entries": [
+            {
+              "id": "3b06ac9",
+              "scope": "dashboard",
+              "text": "The Core status button shows a heartbeat that morphs between running, connecting and down instead of a green or red fill"
+            },
+            {
+              "id": "d499d7f",
+              "scope": "desktop",
+              "text": "FlClashX --restart-core restarts the Core of the running app from a script or terminal on Windows, macOS and Linux, with an exit code for the result (#155)"
+            }
+          ]
+        },
+        {
+          "type": "fix",
+          "entries": [
+            {
+              "id": "ae53900",
+              "scope": "android",
+              "text": "Themed launcher icons show the X alone instead of a dark square around it"
+            },
+            {
+              "id": "f57fc26",
+              "scope": "android",
+              "text": "Tapping the Quick Settings tile no longer closes the notification shade"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version": "0.5.4",
+      "tag": "v0.5.4",
+      "date": "2026-11-14",
+      "prerelease": false,
+      "groups": [
+        {
+          "type": "feat",
+          "entries": [
+            {
+              "id": "287aaec",
+              "scope": "proxies",
+              "text": "The proxies page's top buttons are glass, as on every other page"
+            },
+            {
+              "id": "2883815",
+              "scope": "headers",
+              "text": "flclashx-special takes onegroup (the proxies page shows only the server group's proxies), nologo (no service logo on the hero page) and noservice (no logo or name there)"
+            },
+            {
+              "id": "63402f7",
+              "scope": "dashboard",
+              "text": "Flags on the dashboard and in service status come from the server's name, not the outbound IP's country, and the hero card keeps its swap arrows with the IP hidden"
+            },
+            {
+              "id": "a0c08d6",
+              "scope": "profiles",
+              "text": "Adding a profile by link asks only for the link, with a one-tap Add from clipboard and the HWID always sent; the dashboard adds by link right away and stays open"
+            },
+            {
+              "id": "4b1018c",
+              "scope": "theme",
+              "text": "The Background blur switch is gone from Theme settings; it changed nothing visible"
+            },
+            {
+              "id": "c5671a0",
+              "scope": "dashboard",
+              "text": "With the IP hidden, the status card shows the current server, and tapping it changes the server"
+            }
+          ]
+        },
+        {
+          "type": "fix",
+          "entries": [
+            {
+              "id": "65276c5",
+              "scope": "profiles",
+              "text": "A subscription's remaining, used and total data show two decimals, so 14.65 TB no longer reads as 14.7 TB"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version": "0.5.3",
+      "tag": "v0.5.3",
+      "date": "2026-11-14",
+      "prerelease": false,
+      "groups": [
+        {
+          "type": "feat",
+          "entries": [
+            {
+              "id": "376b12c",
+              "scope": "profiles",
+              "text": "The current profile's menu on the Profiles page opens its details: counts, subscription and external resources"
+            },
+            {
+              "id": "6cd2a43",
+              "scope": "l10n",
+              "text": "The Windows installer offers Chinese, and the README has a Chinese translation (#153)"
+            }
+          ]
+        },
+        {
+          "type": "fix",
+          "entries": [
+            {
+              "id": "1d18f35",
+              "scope": "headers",
+              "text": "Dashboard cards you arranged stay put when the subscription updates, unless the panel denies editing them"
+            },
+            {
+              "id": "7c98452",
+              "scope": "linux",
+              "text": "TUN on Linux reports a Core the Helper refuses instead of failing silently, and AUR packages no longer break the Core's checksum (#156)"
+            },
+            {
+              "id": "eb61bd8",
+              "scope": "profiles",
+              "text": "Rules added to a profile can target its proxy groups again (#154)"
+            },
+            {
+              "id": "9bd0c0d",
+              "scope": "update",
+              "text": "The update reminder's Hide skips only that release, and the download shows its progress in the Download button"
+            },
+            {
+              "id": "ef4eada",
+              "scope": "settings",
+              "text": "Picking a language no longer fails when the settings page is rebuilt during the menu's close"
+            },
+            {
+              "id": "a4d80c6",
+              "scope": "linux",
+              "text": "An autostarted Linux session waits for the Helper instead of asking to install it again"
+            },
+            {
+              "id": "a4359ea",
+              "scope": "windows",
+              "text": "Windows PCs whose install date is out of range start again and send their HWID"
+            }
+          ]
+        },
+        {
+          "type": "perf",
+          "entries": [
+            {
+              "id": "f235adc",
+              "scope": "ui",
+              "text": "Glass cards scroll smoother on weak phones"
+            },
+            {
+              "id": "2c34c9e",
+              "scope": "android",
+              "text": "Android starts smoother on first run"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version": "0.5.2",
+      "tag": "v0.5.2",
+      "date": "2026-11-13",
+      "prerelease": false,
+      "groups": [
+        {
+          "type": "fix",
+          "entries": [
+            {
+              "id": "8f4ad5c",
+              "scope": "profiles",
+              "text": "Windows devices send the same HWID as in FlClashX 0.4 again, so a device limit no longer counts them twice"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version": "0.5.1",
+      "tag": "v0.5.1",
+      "date": "2026-11-13",
+      "prerelease": false,
+      "groups": [
+        {
+          "type": "feat",
+          "entries": [
+            {
+              "id": "4b8b6e4",
+              "scope": "dashboard",
+              "text": "The wide dashboard on desktop and TV shows the cards flclashx-widgets picks, in its order, and can be edited"
+            },
+            {
+              "id": "e64104f",
+              "scope": "release",
+              "text": "Pre-releases install as a separate FlClashX Pre app and copy the stable app's profiles on first launch"
+            },
+            {
+              "id": "630903d",
+              "scope": "profiles",
+              "text": "Proxy chains (beta): route a group through two or three hops from the profile's extension page"
+            },
+            {
+              "id": "a12e0a0",
+              "scope": "dashboard",
+              "text": "A hidden outbound IP is left out rather than shown as asterisks, and the dashboard's server name takes over switching the server; Hide IP has its own switch on the Theme page"
+            },
+            {
+              "id": "fb54dc4",
+              "scope": "update",
+              "text": "An update from a provider's mirror installs only when FlClashX signed it, so a mirror cannot hand out another build"
+            },
+            {
+              "id": "4532a8f",
+              "scope": "update",
+              "text": "Updates can come from a provider's own mirror named in the subscription"
+            },
+            {
+              "id": "fe8371f",
+              "scope": "update",
+              "text": "Updates download inside the app, are checked against the release's checksum and signing identity, and install with one tap"
+            },
+            {
+              "id": "1a43b3d",
+              "scope": "backup",
+              "text": "Backups now include the proxy chains of each profile"
+            },
+            {
+              "id": "8085c69",
+              "scope": "proxies",
+              "text": "Added rules of a profile can now send traffic through its proxy chains"
+            }
+          ]
+        },
+        {
+          "type": "fix",
+          "entries": [
+            {
+              "id": "ea002c5",
+              "scope": "headers",
+              "text": "A panel that stops sending hideip or novibrate shows the IP and turns vibration back on"
+            },
+            {
+              "id": "44a0353",
+              "scope": "android",
+              "text": "On Android TV, Back from the dashboard keeps the VPN running, and the bundled Zashboard no longer gives way to an old MetaCubeXD"
+            },
+            {
+              "id": "b1b05cf",
+              "scope": "profiles",
+              "text": "A profile QR code can be read from an image on Windows and Linux again"
+            },
+            {
+              "id": "bc4a15e",
+              "scope": "proxies",
+              "text": "The proxy chains section no longer shows two add buttons while it is empty"
+            },
+            {
+              "id": "df81615",
+              "scope": "proxies",
+              "text": "Switching or applying a profile while it was still loading no longer fails with a disposed-ref error"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version": "0.5.0",
+      "tag": "v0.5.0",
+      "date": "2026-11-12",
+      "prerelease": false,
+      "groups": [
+        {
+          "type": "breaking",
+          "entries": [
+            {
+              "id": "c2f57e9",
+              "scope": "profiles",
+              "text": "Custom overwrites are removed; rebuild them as custom profiles"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "settings",
+              "text": "The DNS and NTP override toggles are removed; DNS, NTP, sniffer and TUN are set per key, and picked keys apply to every profile"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "tun",
+              "text": "Desktop TUN settings follow the profile until you pick them; values you changed carry over"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "settings",
+              "text": "Settings the subscription sets belong to the provider; each one can be taken over and handed back"
+            },
+            {
+              "id": "bb0e6d6",
+              "scope": "settings",
+              "text": "TLS certificates are always checked; the toggle to turn the check off is gone"
+            }
+          ]
+        },
+        {
+          "type": "feat",
+          "entries": [
+            {
+              "id": "c2f57e9",
+              "scope": "core",
+              "text": "Built on FlClash 0.9.2 with the mihomo v1.19.34 core"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "headers",
+              "text": "Subscription headers: flclashx-view, widgets, settings, special, newdomain, service name and logo, serverinfo, buyplan, buytraffic and background"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "headers",
+              "text": "hideip hides the outbound IP, and app.theme lets the panel set the app theme"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "headers",
+              "text": "flclashx-override works on the profile's own GLOBAL group"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "profiles",
+              "text": "Subscription expiry notices; the renewal button appears on its day without waiting for an update"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "profiles",
+              "text": "External controller and Zashboard from the subscription"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "proxies",
+              "text": "Group and server descriptions; a group's description shows in place of the node it picked"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "settings",
+              "text": "The subscription's authentication sets the proxy account"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "profiles",
+              "text": "App links add a profile without a confirmation and say so"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "settings",
+              "text": "Every setting the config names (ports, mode, TUN, stack, MTU, congestion control, routes, geo and more) is locked to the provider: a closed lock marks the provider's, an open one yours"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "settings",
+              "text": "Take any provider setting over and hand it back one at a time; settings the config leaves out stay yours"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "settings",
+              "text": "Panel header settings apply once per subscription update or profile switch"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "settings",
+              "text": "strict as a third process-finding mode"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "ui",
+              "text": "iOS-style interface: stretchy stacked sheets, context menus and slide-to-pick, drag to go back, docked search and long-press reordering"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "ui",
+              "text": "Sidebar and floating dock; bar buttons lift on hover"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "ui",
+              "text": "Optional two-tier Liquid Glass with frosted dashboard cards, sheets and setting groups, stepping down for good, and out of the subscription's hands, when the GPU falls behind"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "theme",
+              "text": "Redesigned theme colors, a higher-contrast dark mode, a refreshed app icon, new glyphs, empty states and theme page"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "l10n",
+              "text": "French, Spanish and Korean translations, seven languages in all, and a reviewed Russian translation"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "dashboard",
+              "text": "A redesigned dashboard around the current exit, with more cards and IP quality cached for 3 days"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "dashboard",
+              "text": "Enhanced view on new installs; movable status card and announcement"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "dashboard",
+              "text": "Provider logo and name on one row, with the logo cached on disk"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "dashboard",
+              "text": "Tapping the delay opens the server picker; core restart button, now on Android too"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "dashboard",
+              "text": "Service checks through the proxy for Gosuslugi, Sberbank, VK, Yandex and Kinopoisk, and outbound IP risk kept off Cloudflare"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "proxies",
+              "text": "Groups as cards and group tabs as chips"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "proxies",
+              "text": "Search, mode, test all and fold all in one button group, the rest under More; expand or collapse every group at once"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "proxies",
+              "text": "Hide timed-out nodes and search every list"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "proxies",
+              "text": "Add proxies to local proxies; adjustable delay test timeout"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "proxies",
+              "text": "A profile just added opens on its first group"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "profiles",
+              "text": "Custom profiles, with include-all in custom groups"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "profiles",
+              "text": "Profile QR codes and phone-to-TV links"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "profiles",
+              "text": "Share link import, .mrs rule sets and more proxy fields"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "editor",
+              "text": "Word wrap and snippets"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "config",
+              "text": "DNS, NTP, sniffer and TUN set per key; DNS, Hosts and ports apply without a restart; optional general overrides"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "config",
+              "text": "DNS query log; clear the DNS cache by hand or on a network change"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "views",
+              "text": "Sortable tables for connections, requests and DNS; recent requests and live connections on one page; punycode hosts shown in Unicode"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "core",
+              "text": "mihomo v1.19.34: Firefox 148 and Safari 26.3 TLS fingerprints, Snell v6 and several users on a Shadowsocks listener"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "core",
+              "text": "A crashed desktop Core restarts on its own, at most twice in a row, and names the cause"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "android",
+              "text": "A rising vibration as the app opens; holding the start/stop button for five seconds toggles the proxy under a rising vibration"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "android",
+              "text": "Constant 120 Hz; the Core runs in its own process and restarts without restarting the app"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "android",
+              "text": "The VPN notification shows the service or profile name, optionally with a stop button only"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "android",
+              "text": "TUN include and exclude packages always apply and override access control; smart selection of Russian apps and a status bar in access control; TUN routes from the subscription"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "android",
+              "text": "Launcher shortcuts and one-step on-demand access; no Firebase analytics or crash reporting"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "android",
+              "text": "Share today's logs from the settings"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "android",
+              "text": "Says why the VPN did not start when its permission is refused, pointing Android 17 users at the Nearby devices permission"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "desktop",
+              "text": "The first window opens in the phone layout at the top of the screen, so it can always be moved on small screens"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "tray",
+              "text": "Colored tray status icons with a monochrome option on macOS; tray hotkeys, nodes and a delay test"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "app",
+              "text": "File logs and app reset; no China presets; disclaimer and About updated; README rewritten with the subscription headers documented on flclashx.app"
+            },
+            {
+              "id": "ebfe1af",
+              "scope": "migration",
+              "text": "Profiles and settings carry over from FlClashX 0.4 on macOS"
+            },
+            {
+              "id": "ec1fc89",
+              "scope": "proxies",
+              "text": "A one-line proxy card size, also set by proxies.card:oneline"
+            },
+            {
+              "id": "ea1c50c",
+              "scope": "settings",
+              "text": "A switch turns vibration off, and a panel can turn it off with novibrate"
+            },
+            {
+              "id": "4bd9cbb",
+              "scope": "ui",
+              "text": "An animated GIF or WebP works as the panel background; animated WebP is recommended, being several times smaller than a GIF. It stops on its first frame under reduced motion or when the GPU falls behind"
+            }
+          ]
+        },
+        {
+          "type": "fix",
+          "entries": [
+            {
+              "id": "c2f57e9",
+              "scope": "proxies",
+              "text": "Updating a subscription no longer switches url-test and fallback groups to a dead first node"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "proxies",
+              "text": "A node picked while a subscription update applies is no longer lost"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "proxies",
+              "text": "Load balancers are tested by their nodes, and groups without a URL by the app's test URL, without doubled pings"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "profiles",
+              "text": "A profile chosen while the app is still starting is no longer ignored, and changes typed during a save are kept"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "core",
+              "text": "Long-lived connections keep their route; traffic of a UDP session that moved routes is counted on the new route at once"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "core",
+              "text": "A rule set or geo download past 128 MiB, a malformed .mrs file or a profile with runaway YAML aliases can no longer exhaust memory or freeze the app"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "core",
+              "text": "Updating the GeoIP or ASN database no longer risks crashing the Core"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "backup",
+              "text": "A damaged or oversized backup is rejected instead of restored"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "android",
+              "text": "A VPN start from Quick Settings while the app is starting is no longer lost, and opening the app no longer reloads a running VPN"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "android",
+              "text": "A start cancelled right before the VPN permission prompt no longer blocks later starts"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "android",
+              "text": "A stop on an excluded Wi-Fi network keeps the VPN off after leaving it, and VPN settings changed before exiting apply to the next Quick Settings start"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "android",
+              "text": "Per-app rules on Android 7–9 no longer apply another app's policy to a shared UDP socket"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "desktop",
+              "text": "Making the window narrow no longer closes an open profile editor or loses its changes"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "desktop",
+              "text": "A system proxy FlClashX did not set is left alone; it is released while the Core is down and cleared after a crashed or killed run"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "tun",
+              "text": "A desktop TUN that fails to start is reported and turned off instead of showing as on"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "macos",
+              "text": "TUN runs through a root-owned copy of the Core outside the app and no longer fails after the password prompt"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "macos",
+              "text": "The menu bar popover survives a Dock reopen; logout, restart and shutdown are no longer cancelled; launch at login works on macOS 12; tray groups are capped at 100 nodes"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "linux",
+              "text": "TUN without systemd runs through a per-user copy of the Core and no longer locks other users out; the AppImage starts again"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "windows",
+              "text": "The Helper and client shut down fully before installing, and a stale system proxy is cleared"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "ui",
+              "text": "Many fixes to the interface, keyboard and TV remote focus, and to keeping data through downloads, backups and header updates"
+            },
+            {
+              "id": "82fb0a0",
+              "scope": "android",
+              "text": "Any Android APK now installs over any earlier one, whichever ABI variant either is"
+            },
+            {
+              "id": "2ef7698",
+              "scope": "android",
+              "text": "The VPN follows a move from one Wi-Fi network to another when networks are excluded"
+            },
+            {
+              "id": "802fe79",
+              "scope": "linux",
+              "text": "The Linux RPM and AppImage start on desktops that have no AppIndicator library installed"
+            },
+            {
+              "id": "61437ab",
+              "scope": "windows",
+              "text": "The Windows installer upgrades a 0.4 install in place instead of installing beside it"
+            },
+            {
+              "id": "9319a55",
+              "scope": "proxy",
+              "text": "The copied proxy variable on Windows works when pasted into PowerShell"
+            },
+            {
+              "id": "5b7d97e",
+              "scope": "proxy",
+              "text": "Stopping the system proxy on macOS no longer turns off an automatic proxy (PAC) configuration"
+            },
+            {
+              "id": "a34e9da",
+              "scope": "migration",
+              "text": "An upgrade from 0.4 keeps a rule list that replaced the subscription's rules"
+            },
+            {
+              "id": "37af2b9",
+              "scope": "migration",
+              "text": "An upgrade from 0.4 keeps running the selected script"
+            },
+            {
+              "id": "c79eb6c",
+              "scope": "migration",
+              "text": "An upgrade from 0.4 keeps the settings its override switches protected from the subscription"
+            }
+          ]
+        },
+        {
+          "type": "perf",
+          "entries": [
+            {
+              "id": "c2f57e9",
+              "scope": "editor",
+              "text": "Smoother editing of large files; a bracket next to the cursor or thousands of same-named share links no longer stall it"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "rules",
+              "text": "Quick Edit no longer freezes the app on very long rule lists"
+            },
+            {
+              "id": "c2f57e9",
+              "scope": "android",
+              "text": "Smoother UI while the proxy is busy"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

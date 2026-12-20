@@ -1,0 +1,16 @@
+script_template: inno_setup.iss
+app_id: 4E9A7B21-8C3D-4F12-A65E-91D4C8B2F701
+app_name: LuckyInternet
+publisher: Lucky Internet
+publisher_url: https://lucky-internet.com
+display_name: Lucky Internet
+executable_name: LuckyInternet.exe
+output_base_file_name: LuckyInternet.exe
+# Resolved against the project root: flutter_distributor turns this into an
+# absolute path via Directory.current.
+setup_icon_file: windows\runner\resources\app_icon.ico
+locales:
+  - lang: ru
+  - lang: en
+  - lang: zh
+privileges_required: admin

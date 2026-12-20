@@ -1,0 +1,87 @@
+name: build-core
+run-name: build-core ${{ github.event.inputs.version }}
+
+# A desktop core alone, for a mihomo release the app has not shipped with yet.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "mihomo release (e.g. v1.19.32)"
+        required: true
+
+env:
+  GO_VERSION: '1.27.1'
+  # Go 1.27 needs macOS 13, while the app supports macOS 12.
+  GO_VERSION_MACOS: '1.26.11'
+
+jobs:
+  build:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: windows, arch: amd64, goos: windows, goarch: amd64, ext: .exe, os: blacksmith-4vcpu-ubuntu-2404-arm }
+          - { platform: windows, arch: arm64, goos: windows, goarch: arm64, ext: .exe, os: blacksmith-4vcpu-ubuntu-2404-arm }
+          - { platform: linux, arch: amd64, goos: linux, goarch: amd64, ext: "", os: blacksmith-4vcpu-ubuntu-2404-arm }
+          - { platform: linux, arch: arm64, goos: linux, goarch: arm64, ext: "", os: blacksmith-4vcpu-ubuntu-2404-arm }
+          - { platform: macos, arch: amd64, goos: darwin, goarch: amd64, ext: "", os: blacksmith-6vcpu-macos-26 }
+          - { platform: macos, arch: arm64, goos: darwin, goarch: arm64, ext: "", os: blacksmith-6vcpu-macos-26 }
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Go
+        uses: actions/setup-go@v6
+        with:
+          go-version: ${{ matrix.goos == 'darwin' && env.GO_VERSION_MACOS || env.GO_VERSION }}
+          cache-dependency-path: core/go.sum
+
+      - name: Pin the mihomo release
+        working-directory: core
+        run: |
+          go get github.com/metacubex/mihomo@${{ github.event.inputs.version }}
+          go mod tidy
+
+      - name: Build core
+        working-directory: core
+        env:
+          CGO_ENABLED: "0"
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+        run: |
+          tags="$(sed -n 's/^tags: *//p' ../build_config.yaml)"
+          ldflags="$(sed -n 's/^go_ldflags: *//p' ../build_config.yaml | tr -d '"')"
+          go build \
+            -ldflags="$ldflags -X github.com/metacubex/mihomo/constant.Version=${{ github.event.inputs.version }}" \
+            -tags="$tags" \
+            -o "../FlClashCore-${{ matrix.platform }}-${{ matrix.arch }}${{ matrix.ext }}" \
+            ./cmd/core
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: core-${{ matrix.platform }}-${{ matrix.arch }}
+          path: FlClashCore-${{ matrix.platform }}-${{ matrix.arch }}${{ matrix.ext }}
+
+  release:
+    needs: build
+    runs-on: blacksmith-4vcpu-ubuntu-2404-arm
+    permissions:
+      contents: write
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v7
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Create release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: "core-${{ github.event.inputs.version }}"
+          name: "Core ${{ github.event.inputs.version }}"
+          body: "Desktop core ${{ github.event.inputs.version }}"
+          prerelease: true
+          files: dist/*

@@ -1,0 +1,856 @@
+import 'dart:async';
+
+import 'package:fl_clash/common/common.dart';
+import 'package:fl_clash/enum/enum.dart';
+import 'package:fl_clash/models/models.dart';
+import 'package:fl_clash/providers/providers.dart';
+import 'package:fl_clash/services/lucky_api.dart';
+import 'package:fl_clash/ui/icons/icons.dart';
+import 'package:fl_clash/ui/ui.dart';
+import 'package:fl_clash/views/lucky_store.dart';
+import 'package:fl_clash/widgets/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+class LuckyAccountView extends ConsumerStatefulWidget {
+  const LuckyAccountView({super.key});
+
+  @override
+  ConsumerState<LuckyAccountView> createState() => _LuckyAccountViewState();
+}
+
+class _LuckyAccountViewState extends ConsumerState<LuckyAccountView> {
+  final _api = LuckyApiClient.instance;
+  final _emailController = TextEditingController();
+  final _passwordController = TextEditingController();
+  final _totpController = TextEditingController();
+  final _promoController = TextEditingController();
+
+  bool _loading = true;
+  bool _busy = false;
+  String? _error;
+
+  LuckyClientUser? _user;
+  List<LuckySubscription> _subscriptions = const [];
+  LuckyTrialInfo _trial = const LuckyTrialInfo(available: false);
+  final Map<String, List<LuckyDevice>> _devicesBySub = {};
+
+  LuckyTelegramAuth? _pendingTelegram;
+  Timer? _telegramPollTimer;
+  String? _totpChallenge;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadAccount());
+  }
+
+  @override
+  void dispose() {
+    _telegramPollTimer?.cancel();
+    _emailController.dispose();
+    _passwordController.dispose();
+    _totpController.dispose();
+    _promoController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadAccount({bool autoSyncFirst = false}) async {
+    if (!mounted) return;
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final user = await _api.getMe();
+      if (!mounted) return;
+      if (user == null) {
+        setState(() {
+          _user = null;
+          _subscriptions = const [];
+          _devicesBySub.clear();
+          _trial = const LuckyTrialInfo(available: false);
+          _loading = false;
+        });
+        return;
+      }
+
+      List<LuckySubscription> subs = const [];
+      LuckyTrialInfo trial = const LuckyTrialInfo(available: false);
+      try {
+        subs = await _api.getSubscriptions();
+      } catch (_) {}
+      if (subs.isEmpty) {
+        trial = await _api.getTrialInfo();
+      }
+
+      final devicesMap = <String, List<LuckyDevice>>{};
+      for (final sub in subs) {
+        try {
+          devicesMap[sub.id] = await _api.getDevices(sub.id);
+        } catch (_) {}
+      }
+
+      if (!mounted) return;
+      setState(() {
+        _user = user;
+        _subscriptions = subs;
+        _trial = trial;
+        _devicesBySub
+          ..clear()
+          ..addAll(devicesMap);
+        _loading = false;
+      });
+
+      if (autoSyncFirst && subs.isNotEmpty) {
+        final firstWithUrl = subs.where(
+          (s) => s.subscriptionUrl != null && s.subscriptionUrl!.isNotEmpty,
+        );
+        if (firstWithUrl.isNotEmpty) {
+          await _syncSubscription(firstWithUrl.first, silentIfExists: true);
+        }
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = e.toString();
+      });
+    }
+  }
+
+  Future<void> _startTelegramLogin() async {
+    _cancelTelegramPolling();
+    setState(() {
+      _busy = true;
+      _error = null;
+      _totpChallenge = null;
+    });
+    try {
+      final auth = await _api.startTelegramAuth();
+      if (!mounted) return;
+      setState(() {
+        _pendingTelegram = auth;
+        _busy = false;
+      });
+      dialogs.openUrl(auth.botLink);
+      _telegramPollTimer = Timer.periodic(
+        const Duration(milliseconds: 2500),
+        (_) => unawaited(_pollTelegramOnce()),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = e.toString();
+      });
+    }
+  }
+
+  Future<void> _pollTelegramOnce() async {
+    final pending = _pendingTelegram;
+    if (pending == null || !mounted) return;
+    try {
+      final res = await _api.pollTelegramAuth(pending.pollToken);
+      if (!mounted) return;
+      if (res.isConfirmed) {
+        _cancelTelegramPolling();
+        context.showNotifier(
+          'Вход через Telegram выполнен',
+          level: MessageLevel.success,
+        );
+        await _loadAccount(autoSyncFirst: true);
+      } else if (res.isTotpRequired && res.challenge != null) {
+        _cancelTelegramPolling();
+        setState(() {
+          _totpChallenge = res.challenge;
+        });
+      } else if (res.status == 'rejected' || res.status == 'expired') {
+        _cancelTelegramPolling();
+        setState(() {
+          _error = res.status == 'rejected'
+              ? 'Вход отклонён в Telegram'
+              : 'Время подтверждения истекло, попробуйте ещё раз';
+        });
+      }
+    } catch (_) {}
+  }
+
+  void _cancelTelegramPolling() {
+    _telegramPollTimer?.cancel();
+    _telegramPollTimer = null;
+    if (mounted && _pendingTelegram != null) {
+      setState(() => _pendingTelegram = null);
+    }
+  }
+
+  Future<void> _loginWithEmail() async {
+    final email = _emailController.text.trim();
+    final password = _passwordController.text;
+    if (email.isEmpty || password.isEmpty) {
+      setState(() => _error = 'Введите почту и пароль');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final res = await _api.loginWithEmail(email: email, password: password);
+      if (!mounted) return;
+      if (res.isTotpRequired && res.challenge != null) {
+        setState(() {
+          _totpChallenge = res.challenge;
+          _busy = false;
+        });
+        return;
+      }
+      _passwordController.clear();
+      setState(() => _busy = false);
+      context.showNotifier('Вы вошли в аккаунт', level: MessageLevel.success);
+      await _loadAccount(autoSyncFirst: true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = e.toString();
+      });
+    }
+  }
+
+  Future<void> _submitTotp() async {
+    final challenge = _totpChallenge;
+    final code = _totpController.text.trim();
+    if (challenge == null || code.isEmpty) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await _api.verifyTotp(challenge: challenge, code: code);
+      if (!mounted) return;
+      _totpController.clear();
+      setState(() {
+        _totpChallenge = null;
+        _busy = false;
+      });
+      context.showNotifier('Вход подтверждён', level: MessageLevel.success);
+      await _loadAccount(autoSyncFirst: true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = e.toString();
+      });
+    }
+  }
+
+  Future<void> _logout() async {
+    setState(() => _busy = true);
+    await _api.logout();
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _user = null;
+      _subscriptions = const [];
+      _devicesBySub.clear();
+      _error = null;
+    });
+    context.showNotifier('Вы вышли из аккаунта', level: MessageLevel.info);
+  }
+
+  Future<void> _syncSubscription(
+    LuckySubscription sub, {
+    bool silentIfExists = false,
+  }) async {
+    final url = sub.subscriptionUrl;
+    if (url == null || url.isEmpty) {
+      context.showNotifier(
+        'Ссылка подписки не найдена. Откройте личный кабинет.',
+        level: MessageLevel.warning,
+      );
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      final profiles = ref.read(profilesProvider);
+      Profile? existing;
+      for (final p in profiles) {
+        if (p.url.trim() == url.trim()) {
+          existing = p;
+          break;
+        }
+      }
+      if (existing != null) {
+        if (!silentIfExists) {
+          await ref
+              .read(profilesActionProvider.notifier)
+              .updateProfile(existing, showLoading: true);
+          if (mounted) {
+            context.showNotifier(
+              'Подписка «${existing.realLabel}» обновлена',
+              level: MessageLevel.success,
+            );
+          }
+        }
+      } else {
+        final added = await ref
+            .read(profilesActionProvider.notifier)
+            .addProfileFromLink(url, label: sub.title, showProfiles: false);
+        if (mounted && added != null) {
+          context.showNotifier(
+            'Подписка «${added.realLabel}» добавлена в приложение',
+            level: MessageLevel.success,
+          );
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        context.showNotifier(e.toString(), level: MessageLevel.error);
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _activateTrial() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await _api.activateTrial();
+      if (!mounted) return;
+      context.showNotifier(
+        'Пробный период активирован!',
+        level: MessageLevel.success,
+      );
+      await _loadAccount(autoSyncFirst: true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = e.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _removeDevice(String subId, LuckyDevice device) async {
+    setState(() => _busy = true);
+    try {
+      await _api.removeDevice(subId, device.hwid);
+      if (!mounted) return;
+      context.showNotifier(
+        'Устройство отвязано',
+        level: MessageLevel.success,
+      );
+      await _loadAccount();
+    } catch (e) {
+      if (!mounted) return;
+      context.showNotifier(e.toString(), level: MessageLevel.error);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _activatePromo() async {
+    final code = _promoController.text.trim();
+    if (code.isEmpty) return;
+    setState(() => _busy = true);
+    try {
+      final subId = _subscriptions.isNotEmpty ? _subscriptions.first.id : null;
+      final msg = await _api.activatePromo(code, subscriptionId: subId);
+      if (!mounted) return;
+      _promoController.clear();
+      context.showNotifier(msg, level: MessageLevel.success);
+      await _loadAccount();
+    } catch (e) {
+      if (!mounted) return;
+      context.showNotifier(e.toString(), level: MessageLevel.error);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _openStore({int? subscriptionId, String? title}) async {
+    final purchased = await BaseNavigator.push<bool>(
+      context,
+      LuckyStoreView(
+        subscriptionId: subscriptionId,
+        currentTitle: title,
+        userEmail: _user?.email,
+      ),
+    );
+    if (purchased == true && mounted) {
+      await _loadAccount();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return CommonScaffold(
+      title: 'Lucky Internet',
+      isLoading: _loading || _busy,
+      iconActions: [
+        if (_user != null)
+          IconButtonData(
+            glyph: AppGlyphs.sync,
+            tooltip: 'Обновить данные',
+            onPressed: _busy ? null : () => unawaited(_loadAccount()),
+          ),
+      ],
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : _user == null
+          ? _buildLoginView(context)
+          : _buildAccountView(context, _user!),
+    );
+  }
+
+  Widget _buildLoginView(BuildContext context) {
+    final cs = context.colorScheme;
+    return ListView(
+      padding: EdgeInsets.fromLTRB(
+        16,
+        context.contentTopPadding + 8,
+        16,
+        32 + context.bottomInset,
+      ),
+      children: [
+        Column(
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(20),
+              child: Image.asset(
+                'assets/images/icon.png',
+                width: 76,
+                height: 76,
+              ),
+            ),
+            const SizedBox(height: 14),
+            Text(
+              'Личный кабинет',
+              style: AppTextStyle.title2.of(context, emphasized: true),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Войдите в Lucky Internet, чтобы автоматически подтянуть подписку и управлять устройствами.',
+              textAlign: TextAlign.center,
+              style: AppTextStyle.subheadline
+                  .of(context)
+                  .copyWith(color: cs.onSurfaceVariant),
+            ),
+          ],
+        ),
+        const SizedBox(height: 20),
+        if (_error != null) ...[
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: cs.errorContainer,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Text(
+              _error!,
+              style: TextStyle(color: cs.onErrorContainer),
+            ),
+          ),
+          const SizedBox(height: 14),
+        ],
+        if (_totpChallenge != null) ...[
+          generateSection(
+            title: 'Двухфакторная проверка (2FA)',
+            items: [
+              _SectionCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    TextField(
+                      controller: _totpController,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: '6-значный код из приложения 2FA',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    FilledButton(
+                      onPressed: _busy ? null : _submitTotp,
+                      child: const Text('Подтвердить вход'),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+        ],
+        generateSection(
+          title: 'Быстрый вход через Telegram',
+          items: [
+            _SectionCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (_pendingTelegram != null) ...[
+                    Text(
+                      'Откройте @luckyinternetbot в Telegram и нажмите «Подтвердить». Приложение войдёт автоматически.',
+                      style: AppTextStyle.footnote
+                          .of(context)
+                          .copyWith(color: cs.onSurfaceVariant),
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: FilledButton(
+                            onPressed: () =>
+                                dialogs.openUrl(_pendingTelegram!.botLink),
+                            child: const Text('Открыть Telegram'),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        OutlinedButton(
+                          onPressed: _cancelTelegramPolling,
+                          child: const Text('Отмена'),
+                        ),
+                      ],
+                    ),
+                  ] else
+                    TonalButton(
+                      size: TonalButtonSize.bar,
+                      glyph: AppGlyphs.send,
+                      label: 'Войти через Telegram',
+                      onPressed: _busy ? null : _startTelegramLogin,
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        generateSection(
+          title: 'Вход по почте и паролю',
+          items: [
+            _SectionCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  TextField(
+                    controller: _emailController,
+                    keyboardType: TextInputType.emailAddress,
+                    decoration: const InputDecoration(
+                      labelText: 'Email',
+                      hintText: 'you@example.com',
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _passwordController,
+                    obscureText: true,
+                    decoration: const InputDecoration(labelText: 'Пароль'),
+                    onSubmitted: (_) => unawaited(_loginWithEmail()),
+                  ),
+                  const SizedBox(height: 14),
+                  FilledButton(
+                    onPressed: _busy ? null : _loginWithEmail,
+                    child: const Text('Войти'),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        generateSection(
+          title: 'Нет аккаунта или нужен Google / Яндекс?',
+          items: [
+            ListItem(
+              leading: const GlyphIcon(AppGlyphs.globe),
+              title: const Text('Открыть кабинет в браузере'),
+              subtitle: const Text('lucky-internet.com/cabinet'),
+              trailing: const GlyphIcon(AppGlyphs.openExternal),
+              onTap: () => dialogs.openUrl(luckyCabinetUrl),
+            ),
+            ListItem(
+              leading: const GlyphIcon(AppGlyphs.send),
+              title: const Text('Telegram-бот Lucky Internet'),
+              subtitle: const Text('@luckyinternetbot'),
+              trailing: const GlyphIcon(AppGlyphs.openExternal),
+              onTap: () => dialogs.openUrl(luckyBotUrl),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildAccountView(BuildContext context, LuckyClientUser user) {
+    final cs = context.colorScheme;
+    final subSubtitleParts = <String>[
+      if (user.email != null) user.email!,
+      if (user.balance != null)
+        'Баланс: ${user.balance}${user.currency != null ? ' ${user.currency}' : ''}',
+    ];
+
+    return ListView(
+      padding: EdgeInsets.fromLTRB(
+        16,
+        context.contentTopPadding + 8,
+        16,
+        32 + context.bottomInset,
+      ),
+      children: [
+        if (_error != null) ...[
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: cs.errorContainer,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Text(
+              _error!,
+              style: TextStyle(color: cs.onErrorContainer),
+            ),
+          ),
+          const SizedBox(height: 14),
+        ],
+        generateSection(
+          title: 'Профиль',
+          items: [
+            ListItem(
+              leading: const GlyphIcon(AppGlyphs.account),
+              title: Text(user.displayName),
+              subtitle: Text(
+                subSubtitleParts.isNotEmpty
+                    ? subSubtitleParts.join(' · ')
+                    : 'Авторизован в lucky-internet.com',
+              ),
+              trailing: TextButton(
+                onPressed: _busy ? null : _logout,
+                child: const Text('Выйти'),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        if (_subscriptions.isEmpty)
+          generateSection(
+            title: 'Подписки',
+            items: [
+              _SectionCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      'Активных подписок пока нет.',
+                      style: AppTextStyle.subheadline.of(context),
+                    ),
+                    const SizedBox(height: 12),
+                    if (_trial.available) ...[
+                      FilledButton(
+                        onPressed: _busy ? null : _activateTrial,
+                        child: Text(
+                          _trial.days != null
+                              ? 'Активировать триал (${_trial.days} дн.)'
+                              : 'Активировать бесплатный триал',
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                    ],
+                    FilledButton(
+                      onPressed: _busy ? null : () => unawaited(_openStore()),
+                      child: const Text('Выбрать тариф и купить'),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          )
+        else
+          generateSection(
+            title: 'Подписки',
+            items: [
+              for (final sub in _subscriptions)
+                _SectionCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          const GlyphIcon(AppGlyphs.bolt),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  sub.title,
+                                  style: AppTextStyle.headline.of(
+                                    context,
+                                    emphasized: true,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  _formatSubSubtitle(sub),
+                                  style: AppTextStyle.footnote
+                                      .of(context)
+                                      .copyWith(color: cs.onSurfaceVariant),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: FilledButton(
+                              onPressed: _busy
+                                  ? null
+                                  : () => _syncSubscription(sub),
+                              child: const Text('Подключить'),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: OutlinedButton(
+                              onPressed: _busy
+                                  ? null
+                                  : () => unawaited(
+                                      _openStore(
+                                        subscriptionId: int.tryParse(sub.id),
+                                        title: sub.title,
+                                      ),
+                                    ),
+                              child: const Text('Продлить'),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        for (final sub in _subscriptions)
+          if ((_devicesBySub[sub.id] ?? const []).isNotEmpty) ...[
+            const SizedBox(height: 16),
+            generateSection(
+              title: 'Устройства (${_devicesBySub[sub.id]!.length})',
+              items: [
+                for (final dev in _devicesBySub[sub.id]!)
+                  ListItem(
+                    leading: const GlyphIcon(AppGlyphs.devices),
+                    title: Text(dev.label),
+                    subtitle: Text(
+                      dev.hwid,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    trailing: IconButton(
+                      tooltip: 'Отвязать устройство',
+                      icon: const GlyphIcon(AppGlyphs.delete),
+                      onPressed: _busy ? null : () => _removeDevice(sub.id, dev),
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        const SizedBox(height: 16),
+        generateSection(
+          title: 'Промокод',
+          items: [
+            _SectionCard(
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _promoController,
+                      decoration: const InputDecoration(
+                        labelText: 'Введите промокод',
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  FilledButton(
+                    onPressed: _busy ? null : _activatePromo,
+                    child: const Text('Применить'),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        generateSection(
+          title: 'Управление и оплата',
+          items: [
+            ListItem(
+              leading: const GlyphIcon(AppGlyphs.bolt),
+              title: const Text('Тарифы и покупка подписки'),
+              subtitle: const Text('Выбор тарифа, продление и оплата в приложении'),
+              trailing: const GlyphIcon(AppGlyphs.openExternal),
+              onTap: () => unawaited(_openStore()),
+            ),
+            ListItem(
+              leading: const GlyphIcon(AppGlyphs.globe),
+              title: const Text('Веб-кабинет и пополнение баланса'),
+              subtitle: const Text('lucky-internet.com/cabinet'),
+              trailing: const GlyphIcon(AppGlyphs.openExternal),
+              onTap: () => dialogs.openUrl(luckyCabinetUrl),
+            ),
+            ListItem(
+              leading: const GlyphIcon(AppGlyphs.send),
+              title: const Text('Поддержка в Telegram'),
+              subtitle: const Text('@luckyinternetbot'),
+              trailing: const GlyphIcon(AppGlyphs.openExternal),
+              onTap: () => dialogs.openUrl(luckyBotUrl),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  String _formatSubSubtitle(LuckySubscription sub) {
+    final parts = <String>[
+      if (sub.status != null) sub.status!,
+      if (sub.expiresAt != null) 'до ${sub.expiresAt}',
+      if (sub.devicesUsed != null && sub.devicesLimit != null)
+        'устройства ${sub.devicesUsed}/${sub.devicesLimit}',
+    ];
+    return parts.isNotEmpty ? parts.join(' · ') : 'Готова к подключению';
+  }
+}
+
+class _SectionCard extends StatelessWidget {
+  const _SectionCard({required this.child});
+
+  final Widget child;
+
+  Future<void> _openStore({int? subscriptionId, String? title}) async {
+    final purchased = await BaseNavigator.push<bool>(
+      context,
+      LuckyStoreView(
+        subscriptionId: subscriptionId,
+        currentTitle: title,
+        userEmail: _user?.email,
+      ),
+    );
+    if (purchased == true && mounted) {
+      await _loadAccount();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: context.colorScheme.surfaceContainer,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Padding(padding: const EdgeInsets.all(14), child: child),
+    );
+  }
+}

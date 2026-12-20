@@ -1,0 +1,1112 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:dio/dio.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+const luckySiteUrl = 'https://lucky-internet.com';
+const luckyCabinetUrl = 'https://lucky-internet.com/cabinet';
+const luckyBotUrl = 'https://t.me/luckyinternetbot';
+
+class LuckyApiException implements Exception {
+  const LuckyApiException(this.message, {this.statusCode, this.code});
+
+  final String message;
+  final int? statusCode;
+  final String? code;
+
+  @override
+  String toString() => message;
+}
+
+class LuckyClientUser {
+  const LuckyClientUser({
+    required this.id,
+    this.email,
+    this.telegramUsername,
+    this.name,
+    this.status,
+    this.balance,
+    this.currency,
+    this.supportUnread = 0,
+  });
+
+  final String id;
+  final String? email;
+  final String? telegramUsername;
+  final String? name;
+  final String? status;
+  final String? balance;
+  final String? currency;
+  final int supportUnread;
+
+  String get displayName {
+    if (name != null && name!.trim().isNotEmpty) return name!.trim();
+    if (telegramUsername != null && telegramUsername!.trim().isNotEmpty) {
+      final tg = telegramUsername!.trim();
+      return tg.startsWith('@') ? tg : '@$tg';
+    }
+    if (email != null && email!.trim().isNotEmpty) return email!.trim();
+    return 'ID $id';
+  }
+}
+
+class LuckyTelegramAuth {
+  const LuckyTelegramAuth({
+    required this.pollToken,
+    required this.botLink,
+    this.expiresAt,
+  });
+
+  final String pollToken;
+  final String botLink;
+  final String? expiresAt;
+}
+
+class LuckyAuthResult {
+  const LuckyAuthResult({required this.status, this.challenge});
+
+  final String status;
+  final String? challenge;
+
+  bool get isConfirmed =>
+      status == 'confirmed' || status == 'ok' || status == 'authenticated';
+  bool get isTotpRequired => status == 'totp_required';
+  bool get isPending => status == 'pending';
+}
+
+class LuckySubscription {
+  const LuckySubscription({
+    required this.id,
+    required this.title,
+    this.status,
+    this.subscriptionUrl,
+    this.expiresAt,
+    this.devicesUsed,
+    this.devicesLimit,
+    this.trafficUsed,
+    this.trafficLimit,
+  });
+
+  final String id;
+  final String title;
+  final String? status;
+  final String? subscriptionUrl;
+  final String? expiresAt;
+  final int? devicesUsed;
+  final int? devicesLimit;
+  final String? trafficUsed;
+  final String? trafficLimit;
+
+  LuckySubscription copyWith({
+    String? title,
+    String? status,
+    String? subscriptionUrl,
+    String? expiresAt,
+    int? devicesUsed,
+    int? devicesLimit,
+    String? trafficUsed,
+    String? trafficLimit,
+  }) {
+    return LuckySubscription(
+      id: id,
+      title: title ?? this.title,
+      status: status ?? this.status,
+      subscriptionUrl: subscriptionUrl ?? this.subscriptionUrl,
+      expiresAt: expiresAt ?? this.expiresAt,
+      devicesUsed: devicesUsed ?? this.devicesUsed,
+      devicesLimit: devicesLimit ?? this.devicesLimit,
+      trafficUsed: trafficUsed ?? this.trafficUsed,
+      trafficLimit: trafficLimit ?? this.trafficLimit,
+    );
+  }
+}
+
+class LuckyDevice {
+  const LuckyDevice({
+    required this.hwid,
+    required this.label,
+    this.platform,
+    this.model,
+    this.lastSeen,
+  });
+
+  final String hwid;
+  final String label;
+  final String? platform;
+  final String? model;
+  final String? lastSeen;
+}
+
+class LuckyTrialInfo {
+  const LuckyTrialInfo({required this.available, this.days});
+
+  final bool available;
+  final int? days;
+}
+
+class LuckyMoney {
+  const LuckyMoney({required this.minor, required this.currency});
+
+  final int minor;
+  final String currency;
+
+  static LuckyMoney? fromJson(Object? raw, {String fallbackCurrency = 'RUB'}) {
+    if (raw is Map) {
+      final minorVal = raw['minor'];
+      final minor = minorVal is int
+          ? minorVal
+          : minorVal is num
+          ? minorVal.toInt()
+          : int.tryParse(minorVal?.toString() ?? '');
+      if (minor == null) return null;
+      final cur = raw['currency']?.toString().trim();
+      return LuckyMoney(
+        minor: minor,
+        currency: (cur != null && cur.isNotEmpty) ? cur : fallbackCurrency,
+      );
+    }
+    return null;
+  }
+
+  String format() {
+    final absMinor = minor.abs();
+    final whole = absMinor ~/ 100;
+    final frac = absMinor % 100;
+    final sign = minor < 0 ? '-' : '';
+    final number = frac == 0
+        ? '$sign$whole'
+        : '$sign$whole.${frac.toString().padLeft(2, '0')}';
+    return switch (currency.toUpperCase()) {
+      'RUB' => '$number ₽',
+      'USD' => '\$$number',
+      'EUR' => '€$number',
+      _ => '$number $currency',
+    };
+  }
+}
+
+class LuckyCatalogPeriod {
+  const LuckyCatalogPeriod({
+    required this.periodId,
+    required this.months,
+    required this.days,
+    required this.price,
+    this.perMonth,
+    this.savingsPercent,
+    this.promoPercent,
+    this.promoFullPrice,
+  });
+
+  final int periodId;
+  final int months;
+  final int days;
+  final LuckyMoney price;
+  final LuckyMoney? perMonth;
+  final int? savingsPercent;
+  final int? promoPercent;
+  final LuckyMoney? promoFullPrice;
+
+  String get title {
+    if (months > 0) {
+      if (months == 1) return '1 мес.';
+      if (months >= 2 && months <= 4) return '$months мес.';
+      return '$months мес.';
+    }
+    return '$days дн.';
+  }
+}
+
+class LuckyCatalogOffer {
+  const LuckyCatalogOffer({
+    required this.tariffId,
+    required this.name,
+    required this.periods,
+    this.categoryName,
+    this.description,
+    this.includedDevices = 0,
+    this.extraDevicesMax = 0,
+    this.trafficLimitBytes,
+  });
+
+  final int tariffId;
+  final String name;
+  final List<LuckyCatalogPeriod> periods;
+  final String? categoryName;
+  final String? description;
+  final int includedDevices;
+  final int extraDevicesMax;
+  final int? trafficLimitBytes;
+}
+
+class LuckyCatalog {
+  const LuckyCatalog({
+    required this.currency,
+    required this.offers,
+    this.featuredTariffId,
+    this.renewalAllowedBySub = const {},
+  });
+
+  final String currency;
+  final List<LuckyCatalogOffer> offers;
+  final int? featuredTariffId;
+  final Map<String, List<int>> renewalAllowedBySub;
+
+  List<LuckyCatalogOffer> offersForSubscription(int? subscriptionId) {
+    if (subscriptionId == null) return offers;
+    final allowed = renewalAllowedBySub[subscriptionId.toString()];
+    if (allowed == null || allowed.isEmpty) return offers;
+    final filtered = offers
+        .where((o) => allowed.contains(o.tariffId))
+        .toList();
+    return filtered.isNotEmpty ? filtered : offers;
+  }
+}
+
+class LuckyQuoteLine {
+  const LuckyQuoteLine({required this.label, required this.amount});
+
+  final String label;
+  final LuckyMoney amount;
+}
+
+class LuckyPaymentMethod {
+  const LuckyPaymentMethod({
+    required this.provider,
+    required this.title,
+    this.method,
+    this.kind,
+    this.hint,
+    this.needsEmail = false,
+    this.receiptOptional = false,
+    this.unavailableReason,
+  });
+
+  final String provider;
+  final String title;
+  final String? method;
+  final String? kind;
+  final String? hint;
+  final bool needsEmail;
+  final bool receiptOptional;
+  final String? unavailableReason;
+
+  String get selectionKey =>
+      (method != null && method!.isNotEmpty) ? '$provider:$method' : provider;
+
+  bool get isAvailable => unavailableReason == null;
+}
+
+class LuckyQuote {
+  const LuckyQuote({
+    required this.total,
+    required this.lines,
+    required this.methods,
+    this.expirePreview,
+    this.promotionName,
+  });
+
+  final LuckyMoney total;
+  final List<LuckyQuoteLine> lines;
+  final List<LuckyPaymentMethod> methods;
+  final String? expirePreview;
+  final String? promotionName;
+}
+
+class LuckyCheckoutResult {
+  const LuckyCheckoutResult({
+    required this.type,
+    required this.paymentId,
+    this.payUrl,
+  });
+
+  final String type;
+  final String paymentId;
+  final String? payUrl;
+
+  bool get isRedirect =>
+      type == 'redirect' && payUrl != null && payUrl!.isNotEmpty;
+}
+
+class LuckyPaymentStatus {
+  const LuckyPaymentStatus({
+    required this.paymentId,
+    required this.status,
+    required this.orderStatus,
+    this.subscriptionId,
+    this.payUrl,
+  });
+
+  final String paymentId;
+  final String status;
+  final String orderStatus;
+  final String? subscriptionId;
+  final String? payUrl;
+
+  bool get isFulfilled => orderStatus == 'fulfilled';
+  bool get isReview => orderStatus == 'review';
+  bool get isFailed => orderStatus == 'canceled' || orderStatus == 'refunded';
+  bool get isTerminal => isFulfilled || isReview || isFailed;
+}
+
+class LuckyApiClient {
+  LuckyApiClient._internal()
+    : _dio = Dio(
+        BaseOptions(
+          baseUrl: luckySiteUrl,
+          connectTimeout: const Duration(seconds: 15),
+          receiveTimeout: const Duration(seconds: 20),
+          headers: const {
+            'Accept': 'application/json',
+            'x-sn-lang': 'ru',
+            'Origin': luckySiteUrl,
+            'Referer': luckyCabinetUrl,
+          },
+          validateStatus: (status) => status != null && status < 500,
+        ),
+      );
+
+  static final LuckyApiClient instance = LuckyApiClient._internal();
+
+  static const _cookiesPrefKey = 'lucky_api_cookies_v1';
+  static const _tokenPrefKey = 'lucky_api_token_v1';
+
+  final Dio _dio;
+  final Map<String, String> _cookies = {};
+  String? _bearerToken;
+  bool _loaded = false;
+
+  Future<void> _ensureLoaded() async {
+    if (_loaded) return;
+    _loaded = true;
+    final prefs = await SharedPreferences.getInstance();
+    final rawCookies = prefs.getString(_cookiesPrefKey);
+    if (rawCookies != null && rawCookies.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawCookies);
+        if (decoded is Map) {
+          for (final entry in decoded.entries) {
+            final k = entry.key.toString();
+            final v = entry.value?.toString() ?? '';
+            if (k.isNotEmpty && v.isNotEmpty) {
+              _cookies[k] = v;
+            }
+          }
+        }
+      } catch (_) {}
+    }
+    final token = prefs.getString(_tokenPrefKey);
+    if (token != null && token.isNotEmpty) {
+      _bearerToken = token;
+    }
+  }
+
+  Future<void> _persistAuth() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (_cookies.isEmpty) {
+      await prefs.remove(_cookiesPrefKey);
+    } else {
+      await prefs.setString(_cookiesPrefKey, jsonEncode(_cookies));
+    }
+    if (_bearerToken == null || _bearerToken!.isEmpty) {
+      await prefs.remove(_tokenPrefKey);
+    } else {
+      await prefs.setString(_tokenPrefKey, _bearerToken!);
+    }
+  }
+
+  Future<void> clearSession() async {
+    await _ensureLoaded();
+    _cookies.clear();
+    _bearerToken = null;
+    await _persistAuth();
+  }
+
+  Map<String, dynamic> _authHeaders() {
+    final headers = <String, dynamic>{};
+    if (_cookies.isNotEmpty) {
+      headers['Cookie'] = _cookies.entries
+          .map((e) => '${e.key}=${e.value}')
+          .join('; ');
+    }
+    if (_bearerToken != null && _bearerToken!.isNotEmpty) {
+      headers['Authorization'] = 'Bearer $_bearerToken';
+    }
+    return headers;
+  }
+
+  Future<void> _captureAuth(Response<dynamic> response) async {
+    var changed = false;
+    final setCookies = response.headers['set-cookie'];
+    if (setCookies != null) {
+      for (final raw in setCookies) {
+        final parts = raw.split(';');
+        if (parts.isEmpty) continue;
+        final pair = parts.first.trim();
+        final eq = pair.indexOf('=');
+        if (eq <= 0) continue;
+        final name = pair.substring(0, eq).trim();
+        final value = pair.substring(eq + 1).trim();
+        final lower = raw.toLowerCase();
+        final expired = lower.contains('max-age=0') || value.isEmpty;
+        if (expired) {
+          if (_cookies.remove(name) != null) changed = true;
+        } else {
+          if (_cookies[name] != value) {
+            _cookies[name] = value;
+            changed = true;
+          }
+        }
+      }
+    }
+    final data = response.data;
+    if (data is Map) {
+      final token = _str(data['token']) ?? _str(data['access_token']);
+      if (token != null && token.isNotEmpty && _bearerToken != token) {
+        _bearerToken = token;
+        changed = true;
+      }
+    }
+    if (changed) {
+      await _persistAuth();
+    }
+  }
+
+  Future<dynamic> _request(
+    String method,
+    String path, {
+    Object? data,
+    bool allowUnauthorized = false,
+  }) async {
+    await _ensureLoaded();
+    try {
+      final response = await _dio.request<dynamic>(
+        path,
+        data: data,
+        options: Options(
+          method: method,
+          headers: {
+            ..._authHeaders(),
+            if (data != null) 'Content-Type': 'application/json',
+          },
+        ),
+      );
+      await _captureAuth(response);
+      final status = response.statusCode ?? 0;
+      if (status == 401 && allowUnauthorized) {
+        return null;
+      }
+      if (status >= 200 && status < 300) {
+        return response.data;
+      }
+      throw LuckyApiException(
+        _extractError(response.data, status),
+        statusCode: status,
+        code: response.data is Map ? _str(response.data['code']) : null,
+      );
+    } on DioException catch (e) {
+      final status = e.response?.statusCode;
+      if (status == 401 && allowUnauthorized) {
+        return null;
+      }
+      throw LuckyApiException(
+        _extractError(
+          e.response?.data,
+          status ?? 0,
+          fallback: e.message ?? 'Ошибка сети при обращении к lucky-internet.com',
+        ),
+        statusCode: status,
+      );
+    }
+  }
+
+  Future<LuckyClientUser?> getMe() async {
+    final data = await _request('GET', '/api/client/me', allowUnauthorized: true);
+    if (data == null || data is! Map) return null;
+    final client = data['client'] is Map
+        ? Map<String, dynamic>.from(data['client'] as Map)
+        : Map<String, dynamic>.from(data);
+    final id = _str(client['id']) ?? _str(data['id']) ?? '';
+    if (id.isEmpty && client.isEmpty) return null;
+
+    String? balanceStr;
+    final rawBalance =
+        client['balance'] ?? client['balance_display'] ?? data['balance'];
+    final balanceMoney = LuckyMoney.fromJson(rawBalance);
+    if (balanceMoney != null) {
+      balanceStr = balanceMoney.format();
+    } else if (rawBalance != null) {
+      balanceStr = rawBalance.toString();
+    }
+
+    return LuckyClientUser(
+      id: id.isEmpty ? 'user' : id,
+      email: _str(client['email']) ?? _str(data['email']),
+      telegramUsername:
+          _str(client['telegram_username']) ??
+          _str(client['username']) ??
+          _str(client['tg_username']),
+      name:
+          _str(client['name']) ??
+          _str(client['display_name']) ??
+          _str(client['first_name']),
+      status: _str(client['status']),
+      balance: balanceStr,
+      currency: _str(client['currency']) ?? _str(data['currency']),
+      supportUnread: _int(data['support_unread']) ?? 0,
+    );
+  }
+
+  Future<LuckyTelegramAuth> startTelegramAuth() async {
+    final data = await _request('POST', '/api/client/auth/telegram', data: {});
+    if (data is! Map) {
+      throw const LuckyApiException('Неожиданный ответ от сервера авторизации');
+    }
+    final pollToken = _str(data['poll_token']);
+    final botLink = _str(data['bot_link']) ?? _str(data['url']);
+    if (pollToken == null || botLink == null) {
+      throw const LuckyApiException('Сервер не вернул ссылку Telegram-бота');
+    }
+    return LuckyTelegramAuth(
+      pollToken: pollToken,
+      botLink: botLink,
+      expiresAt: _str(data['expires_at']),
+    );
+  }
+
+  Future<LuckyAuthResult> pollTelegramAuth(String pollToken) async {
+    final data = await _request(
+      'POST',
+      '/api/client/auth/telegram/status',
+      data: {'poll_token': pollToken},
+    );
+    if (data is! Map) {
+      return const LuckyAuthResult(status: 'pending');
+    }
+    return LuckyAuthResult(
+      status: _str(data['status']) ?? 'pending',
+      challenge: _str(data['challenge']),
+    );
+  }
+
+  Future<LuckyAuthResult> loginWithEmail({
+    required String email,
+    required String password,
+  }) async {
+    final data = await _request(
+      'POST',
+      '/api/client/auth/email/password',
+      data: {'email': email.trim(), 'password': password},
+    );
+    if (data is Map) {
+      final status = _str(data['status']) ?? 'confirmed';
+      return LuckyAuthResult(
+        status: status,
+        challenge: _str(data['challenge']),
+      );
+    }
+    return const LuckyAuthResult(status: 'confirmed');
+  }
+
+  Future<LuckyAuthResult> verifyTotp({
+    required String challenge,
+    required String code,
+  }) async {
+    final data = await _request(
+      'POST',
+      '/api/client/auth/totp',
+      data: {'challenge': challenge, 'code': code.trim()},
+    );
+    if (data is Map) {
+      return LuckyAuthResult(status: _str(data['status']) ?? 'confirmed');
+    }
+    return const LuckyAuthResult(status: 'confirmed');
+  }
+
+  Future<void> logout() async {
+    try {
+      await _request('POST', '/api/client/auth/logout', data: {});
+    } catch (_) {}
+    await clearSession();
+  }
+
+  Future<List<LuckySubscription>> getSubscriptions() async {
+    final data = await _request('GET', '/api/client/subscriptions');
+    final rawList = switch (data) {
+      List list => list,
+      Map map when map['items'] is List => map['items'] as List,
+      Map map when map['subscriptions'] is List => map['subscriptions'] as List,
+      _ => const <dynamic>[],
+    };
+
+    final result = <LuckySubscription>[];
+    for (final item in rawList) {
+      if (item is! Map) continue;
+      final map = Map<String, dynamic>.from(item);
+      final id = _str(map['id']) ?? _str(map['uuid']) ?? '';
+      if (id.isEmpty) continue;
+      var sub = _parseSubscription(id, map);
+      if (sub.subscriptionUrl == null || sub.subscriptionUrl!.isEmpty) {
+        try {
+          sub = await getSubscriptionDetail(id, fallback: sub);
+        } catch (_) {}
+      }
+      result.add(sub);
+    }
+    return result;
+  }
+
+  Future<LuckySubscription> getSubscriptionDetail(
+    String id, {
+    LuckySubscription? fallback,
+  }) async {
+    final data = await _request('GET', '/api/client/subscriptions/$id');
+    if (data is! Map) {
+      return fallback ?? LuckySubscription(id: id, title: 'Lucky Internet');
+    }
+    final root = Map<String, dynamic>.from(data);
+    final nested = root['subscription'] is Map
+        ? Map<String, dynamic>.from(root['subscription'] as Map)
+        : root;
+    final parsed = _parseSubscription(id, nested, root: root);
+    if (fallback == null) return parsed;
+    return fallback.copyWith(
+      title: parsed.title,
+      status: parsed.status ?? fallback.status,
+      subscriptionUrl: parsed.subscriptionUrl ?? fallback.subscriptionUrl,
+      expiresAt: parsed.expiresAt ?? fallback.expiresAt,
+      devicesUsed: parsed.devicesUsed ?? fallback.devicesUsed,
+      devicesLimit: parsed.devicesLimit ?? fallback.devicesLimit,
+      trafficUsed: parsed.trafficUsed ?? fallback.trafficUsed,
+      trafficLimit: parsed.trafficLimit ?? fallback.trafficLimit,
+    );
+  }
+
+  Future<LuckyTrialInfo> getTrialInfo() async {
+    try {
+      final data = await _request('GET', '/api/client/trial');
+      if (data is Map) {
+        final available =
+            data['available'] == true ||
+            data['eligible'] == true ||
+            data['can_activate'] == true ||
+            (data['variants'] is List && (data['variants'] as List).isNotEmpty);
+        final days = _int(data['days']) ?? _int(data['trial_days']);
+        return LuckyTrialInfo(available: available, days: days);
+      }
+    } catch (_) {}
+    return const LuckyTrialInfo(available: false);
+  }
+
+  Future<void> activateTrial() async {
+    await _request('POST', '/api/client/trial', data: {});
+  }
+
+  Future<List<LuckyDevice>> getDevices(String subscriptionId) async {
+    final data = await _request(
+      'GET',
+      '/api/client/subscriptions/$subscriptionId/devices',
+    );
+    final rawList = switch (data) {
+      List list => list,
+      Map map when map['items'] is List => map['items'] as List,
+      Map map when map['devices'] is List => map['devices'] as List,
+      _ => const <dynamic>[],
+    };
+    final devices = <LuckyDevice>[];
+    for (final item in rawList) {
+      if (item is! Map) continue;
+      final map = Map<String, dynamic>.from(item);
+      final hwid = _str(map['hwid']) ?? _str(map['id']) ?? '';
+      if (hwid.isEmpty) continue;
+      final model = _str(map['device_model']) ?? _str(map['model']);
+      final platform =
+          _str(map['platform']) ?? _str(map['device_os']) ?? _str(map['os']);
+      final label = [
+        if (model != null && model.isNotEmpty) model,
+        if (platform != null && platform.isNotEmpty) platform,
+      ].join(' · ');
+      devices.add(
+        LuckyDevice(
+          hwid: hwid,
+          label: label.isNotEmpty ? label : hwid,
+          platform: platform,
+          model: model,
+          lastSeen:
+              _str(map['updated_at']) ??
+              _str(map['last_seen']) ??
+              _str(map['created_at']),
+        ),
+      );
+    }
+    return devices;
+  }
+
+  Future<void> removeDevice(String subscriptionId, String hwid) async {
+    await _request(
+      'DELETE',
+      '/api/client/subscriptions/$subscriptionId/devices/${Uri.encodeComponent(hwid)}',
+    );
+  }
+
+  Future<String> activatePromo(String code, {String? subscriptionId}) async {
+    final data = await _request(
+      'POST',
+      '/api/client/m/promo/activate',
+      data: {
+        'code': code.trim(),
+        if (subscriptionId != null && subscriptionId.isNotEmpty)
+          'subscription_id': subscriptionId,
+      },
+    );
+    if (data is Map) {
+      return _str(data['message']) ?? 'Промокод успешно активирован';
+    }
+    return 'Промокод успешно активирован';
+  }
+
+  Future<LuckyCatalog> getCatalog() async {
+    final data = await _request('GET', '/api/client/catalog?step=opened');
+    if (data is! Map) {
+      throw const LuckyApiException('Не удалось загрузить каталог тарифов');
+    }
+    final currency = _str(data['currency']) ?? 'RUB';
+    final featured = _int(data['featured']);
+    final renewalAllowed = <String, List<int>>{};
+    final renewal = data['renewal'];
+    if (renewal is Map && renewal['subscriptions'] is Map) {
+      for (final entry in (renewal['subscriptions'] as Map).entries) {
+        if (entry.value is List) {
+          renewalAllowed[entry.key.toString()] = [
+            for (final v in entry.value as List)
+              if (_int(v) != null) _int(v)!,
+          ];
+        }
+      }
+    }
+
+    final offers = <LuckyCatalogOffer>[];
+    final rawTariffs = data['tariffs'];
+    if (rawTariffs is List) {
+      for (final item in rawTariffs) {
+        if (item is! Map) continue;
+        final tariff = item['tariff'] is Map
+            ? Map<String, dynamic>.from(item['tariff'] as Map)
+            : null;
+        if (tariff == null) continue;
+        final tariffId = _int(tariff['id']);
+        final name = _str(tariff['name']);
+        if (tariffId == null || name == null) continue;
+
+        final category = item['category'] is Map
+            ? Map<String, dynamic>.from(item['category'] as Map)
+            : null;
+        final devices = tariff['devices'] is Map
+            ? Map<String, dynamic>.from(tariff['devices'] as Map)
+            : null;
+        final extraDevices = devices?['extra'] is Map
+            ? Map<String, dynamic>.from(devices!['extra'] as Map)
+            : null;
+        final traffic = tariff['traffic'] is Map
+            ? Map<String, dynamic>.from(tariff['traffic'] as Map)
+            : null;
+
+        final periods = <LuckyCatalogPeriod>[];
+        final rawPeriods = item['periods'];
+        if (rawPeriods is List) {
+          for (final p in rawPeriods) {
+            if (p is! Map) continue;
+            final periodId = _int(p['period_id']);
+            final price = LuckyMoney.fromJson(
+              p['price'],
+              fallbackCurrency: currency,
+            );
+            if (periodId == null || price == null) continue;
+            final promo = p['promotion'] is Map
+                ? Map<String, dynamic>.from(p['promotion'] as Map)
+                : null;
+            periods.add(
+              LuckyCatalogPeriod(
+                periodId: periodId,
+                months: _int(p['months']) ?? 0,
+                days: _int(p['days']) ?? 0,
+                price: price,
+                perMonth: LuckyMoney.fromJson(
+                  p['per_month'],
+                  fallbackCurrency: currency,
+                ),
+                savingsPercent: _int(p['savings_percent']),
+                promoPercent: _int(promo?['percent']),
+                promoFullPrice: LuckyMoney.fromJson(
+                  promo?['full_price'],
+                  fallbackCurrency: currency,
+                ),
+              ),
+            );
+          }
+        }
+        if (periods.isEmpty) continue;
+        offers.add(
+          LuckyCatalogOffer(
+            tariffId: tariffId,
+            name: name,
+            periods: periods,
+            categoryName: _str(category?['name']),
+            description: _str(tariff['description']),
+            includedDevices: _int(devices?['included']) ?? 0,
+            extraDevicesMax: _int(extraDevices?['max']) ?? 0,
+            trafficLimitBytes: _int(traffic?['limit_bytes']),
+          ),
+        );
+      }
+    }
+
+    return LuckyCatalog(
+      currency: currency,
+      offers: offers,
+      featuredTariffId: featured,
+      renewalAllowedBySub: renewalAllowed,
+    );
+  }
+
+  Future<LuckyQuote> getQuote({
+    required int tariffId,
+    required int periodId,
+    int extraDevices = 0,
+    int? subscriptionId,
+    String? promoCode,
+  }) async {
+    final trimmedPromo = promoCode?.trim();
+    final data = await _request(
+      'POST',
+      '/api/client/quote?step=checkout',
+      data: {
+        'tariff_id': tariffId,
+        'period_id': periodId,
+        'extra_devices': extraDevices,
+        'subscription_id': subscriptionId,
+        'promo_code': (trimmedPromo != null && trimmedPromo.isNotEmpty)
+            ? trimmedPromo
+            : null,
+      },
+    );
+    if (data is! Map) {
+      throw const LuckyApiException('Не удалось рассчитать стоимость');
+    }
+    final quoteObj = data['quote'] is Map
+        ? Map<String, dynamic>.from(data['quote'] as Map)
+        : Map<String, dynamic>.from(data);
+    final currency = _str(quoteObj['currency']) ?? 'RUB';
+    final total =
+        LuckyMoney.fromJson(quoteObj['total'], fallbackCurrency: currency) ??
+        LuckyMoney(minor: 0, currency: currency);
+
+    final lines = <LuckyQuoteLine>[];
+    if (quoteObj['lines'] is List) {
+      for (final l in quoteObj['lines'] as List) {
+        if (l is! Map) continue;
+        final label = _str(l['label']);
+        final amount = LuckyMoney.fromJson(
+          l['amount'],
+          fallbackCurrency: currency,
+        );
+        if (label != null && amount != null) {
+          lines.add(LuckyQuoteLine(label: label, amount: amount));
+        }
+      }
+    }
+
+    final methods = <LuckyPaymentMethod>[];
+    if (data['methods'] is List) {
+      for (final m in data['methods'] as List) {
+        if (m is! Map) continue;
+        final provider = _str(m['provider']);
+        final title = _str(m['title']);
+        if (provider == null || title == null) continue;
+        String? unavailableReason;
+        final unavail = m['unavailable'];
+        if (unavail is Map) {
+          final type = _str(unavail['type']);
+          if (type == 'insufficient_balance') {
+            final bal = LuckyMoney.fromJson(
+              unavail['balance'],
+              fallbackCurrency: currency,
+            );
+            unavailableReason = bal != null
+                ? 'Недостаточно средств (баланс: ${bal.format()})'
+                : 'Недостаточно средств на балансе';
+          } else if (type == 'no_stars_price') {
+            unavailableReason = 'Недоступно для этого тарифа';
+          } else if (type != null) {
+            unavailableReason = 'Временно недоступно';
+          }
+        }
+        methods.add(
+          LuckyPaymentMethod(
+            provider: provider,
+            title: title,
+            method: _str(m['method']),
+            kind: _str(m['kind']),
+            hint: _str(m['hint']),
+            needsEmail: m['needs_email'] == true,
+            receiptOptional: m['receipt_optional'] == true,
+            unavailableReason: unavailableReason,
+          ),
+        );
+      }
+    }
+
+    final promo = data['promotion'] is Map
+        ? Map<String, dynamic>.from(data['promotion'] as Map)
+        : null;
+
+    return LuckyQuote(
+      total: total,
+      lines: lines,
+      methods: methods,
+      expirePreview: _str(data['expire_preview']),
+      promotionName: _str(promo?['name']),
+    );
+  }
+
+  Future<LuckyCheckoutResult> checkout({
+    required int tariffId,
+    required int periodId,
+    required String provider,
+    String? method,
+    int extraDevices = 0,
+    int? subscriptionId,
+    String? promoCode,
+    String? email,
+    bool noReceipt = false,
+  }) async {
+    final trimmedPromo = promoCode?.trim();
+    final trimmedEmail = email?.trim();
+    final payload = <String, dynamic>{
+      if (trimmedEmail != null && trimmedEmail.isNotEmpty)
+        'email': trimmedEmail,
+      if (noReceipt) 'no_receipt': true,
+      'cart': {
+        'tariff_id': tariffId,
+        'period_id': periodId,
+        'extra_devices': extraDevices,
+        'subscription_id': subscriptionId,
+        'promo_code': (trimmedPromo != null && trimmedPromo.isNotEmpty)
+            ? trimmedPromo
+            : null,
+      },
+      'provider': provider,
+      if (method != null && method.isNotEmpty) 'method': method,
+      'return_url': '$luckyCabinetUrl/pay',
+    };
+    final data = await _request('POST', '/api/client/checkout', data: payload);
+    if (data is! Map) {
+      throw const LuckyApiException('Сервер не вернул данные платежа');
+    }
+    final paymentId = _str(data['payment_id']) ?? '';
+    if (paymentId.isEmpty) {
+      throw const LuckyApiException('Не получен номер платежа');
+    }
+    return LuckyCheckoutResult(
+      type: _str(data['type']) ?? 'paid',
+      paymentId: paymentId,
+      payUrl: _str(data['pay_url']) ?? _str(data['url']),
+    );
+  }
+
+  Future<LuckyPaymentStatus> getPaymentStatus(String paymentId) async {
+    final data = await _request(
+      'GET',
+      '/api/client/payments/${Uri.encodeComponent(paymentId)}',
+    );
+    if (data is! Map) {
+      return LuckyPaymentStatus(
+        paymentId: paymentId,
+        status: 'pending',
+        orderStatus: 'pending',
+      );
+    }
+    return LuckyPaymentStatus(
+      paymentId: _str(data['payment_id']) ?? paymentId,
+      status: _str(data['status']) ?? 'pending',
+      orderStatus: _str(data['order_status']) ?? 'pending',
+      subscriptionId: _str(data['subscription_id']),
+      payUrl: _str(data['pay_url']),
+    );
+  }
+
+  Future<void> cancelPayment(String paymentId) async {
+    await _request(
+      'POST',
+      '/api/client/payments/${Uri.encodeComponent(paymentId)}/cancel',
+      data: {},
+    );
+  }
+
+  LuckySubscription _parseSubscription(
+    String id,
+    Map<String, dynamic> map, {
+    Map<String, dynamic>? root,
+  }) {
+    final url =
+        _str(root?['subscription_url']) ??
+        _str(map['subscription_url']) ??
+        _str(root?['url']) ??
+        _str(map['url']);
+    final title =
+        _str(map['tariff_name']) ??
+        _str(map['name']) ??
+        _str(map['title']) ??
+        _str(root?['tariff_name']) ??
+        'Lucky Internet';
+    return LuckySubscription(
+      id: id,
+      title: title,
+      status: _str(map['status']) ?? _str(root?['status']),
+      subscriptionUrl: url,
+      expiresAt:
+          _str(map['expires_at']) ??
+          _str(map['expire_at']) ??
+          _str(map['valid_until']) ??
+          _str(root?['expires_at']),
+      devicesUsed: _int(map['devices_used']) ?? _int(root?['devices_used']),
+      devicesLimit:
+          _int(map['devices_limit']) ??
+          _int(map['hwid_device_limit']) ??
+          _int(root?['devices_limit']),
+      trafficUsed: _str(map['traffic_used']) ?? _str(root?['traffic_used']),
+      trafficLimit: _str(map['traffic_limit']) ?? _str(root?['traffic_limit']),
+    );
+  }
+
+  static String? _str(Object? value) {
+    if (value == null) return null;
+    final s = value.toString().trim();
+    return s.isEmpty ? null : s;
+  }
+
+  static int? _int(Object? value) {
+    if (value is int) return value;
+    if (value is num) return value.toInt();
+    if (value is String) return int.tryParse(value);
+    return null;
+  }
+
+  static String _extractError(
+    dynamic data,
+    int status, {
+    String fallback = 'Ошибка запроса',
+  }) {
+    if (data is Map) {
+      final msg =
+          _str(data['message']) ??
+          _str(data['error']) ??
+          _str(data['detail']);
+      if (msg != null) return msg;
+    }
+    if (status == 401) return 'Требуется вход в аккаунт';
+    if (status == 403) return 'Доступ ограничен';
+    if (status == 429) return 'Слишком много запросов, попробуйте позже';
+    return status > 0 ? '$fallback (HTTP $status)' : fallback;
+  }
+}
