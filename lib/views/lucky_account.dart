@@ -47,27 +47,42 @@ class _LuckyAccountViewState extends ConsumerState<LuckyAccountView> {
   final Set<String> _expandedDeviceSubs = {};
 
   late final ProfilesAction _profilesAction;
+  late final void Function(bool) _setTunEnabled;
   LuckyTelegramAuth? _pendingTelegram;
   Timer? _telegramPollTimer;
   Timer? _tempProxyTimeout;
   int? _tempProxyProfileId;
   int? _previousProfileId;
+  bool _enabledTunForTempProxy = false;
   String? _totpChallenge;
 
   @override
   void initState() {
     super.initState();
     _profilesAction = ref.read(profilesActionProvider.notifier);
-    unawaited(
-      _profilesAction.cleanupTempTelegramProfiles(stopCoreIfRunningTemp: true),
+    final patchNotifier = ref.read(patchClashConfigProvider.notifier);
+    _setTunEnabled = (enabled) {
+      patchNotifier.update((state) => state.copyWith.tun(enable: enabled));
+    };
+    unawaited(_initView());
+  }
+
+  Future<void> _initView() async {
+    await _profilesAction.cleanupTempTelegramProfiles(
+      stopCoreIfRunningTemp: true,
     );
-    unawaited(_loadAccount());
+    if (!mounted) return;
+    await _loadAccount();
   }
 
   @override
   void dispose() {
     _telegramPollTimer?.cancel();
     _tempProxyTimeout?.cancel();
+    if (_enabledTunForTempProxy) {
+      _enabledTunForTempProxy = false;
+      _setTunEnabled(false);
+    }
     if (_tempProxyProfileId != null) {
       final prevId = _previousProfileId;
       _tempProxyProfileId = null;
@@ -202,7 +217,22 @@ class _LuckyAccountViewState extends ConsumerState<LuckyAccountView> {
       if (!mounted) return false;
       _profilesAction.putProfile(profile);
       ref.read(currentProfileIdProvider.notifier).value = profile.id;
+      if (system.isDesktop) {
+        if (!ref.read(networkSettingProvider).systemProxy &&
+            ref.read(systemProxyAllowedProvider)) {
+          ref
+              .read(networkSettingProvider.notifier)
+              .update((state) => state.copyWith(systemProxy: true));
+        }
+        // Telegram Desktop ignores Windows/macOS system proxy by default,
+        // so temporarily enable TUN so Telegram.exe routes through the auth proxy.
+        if (!ref.read(patchClashConfigProvider).tun.enable) {
+          _enabledTunForTempProxy = true;
+          _setTunEnabled(true);
+        }
+      }
       await ref.read(setupActionProvider.notifier).applyProfile(force: true);
+      if (!mounted) return false;
       await ref
           .read(setupActionProvider.notifier)
           .setRunning(true, initialize: !ref.read(initProvider));
@@ -212,24 +242,39 @@ class _LuckyAccountViewState extends ConsumerState<LuckyAccountView> {
         () => unawaited(_cleanupTempTelegramProxy()),
       );
       if (mounted) {
+        final tunActive = ref.read(patchClashConfigProvider).tun.enable;
         context.showNotifier(
-          'Включён временный прокси для входа через Telegram',
+          system.isDesktop && !tunActive
+              ? 'Включён временный прокси для входа (без TUN)'
+              : 'Включён временный прокси для входа через Telegram',
           level: MessageLevel.info,
         );
       }
       return true;
-    } catch (_) {
+    } catch (e) {
+      commonPrint.log(
+        'temp telegram proxy failed: $e',
+        logLevel: LogLevel.warning,
+      );
       await _cleanupTempTelegramProxy();
       return false;
     }
   }
 
-  Future<void> _cleanupTempTelegramProxy({bool restorePrevious = true}) async {
+  Future<void> _cleanupTempTelegramProxy({
+    bool restorePrevious = true,
+    bool restoreTun = true,
+  }) async {
     _tempProxyTimeout?.cancel();
     _tempProxyTimeout = null;
     final prevId = _previousProfileId;
+    final shouldRestoreTun = restoreTun && _enabledTunForTempProxy;
     _tempProxyProfileId = null;
     _previousProfileId = null;
+    if (shouldRestoreTun) {
+      _enabledTunForTempProxy = false;
+      _setTunEnabled(false);
+    }
     try {
       await _profilesAction.cleanupTempTelegramProfiles(
         switchToProfileId: restorePrevious ? prevId : null,
@@ -297,6 +342,9 @@ class _LuckyAccountViewState extends ConsumerState<LuckyAccountView> {
         _tempProxyTimeout = null;
         _tempProxyProfileId = null;
         _previousProfileId = null;
+        // Keep TUN enabled after successful desktop login so Telegram/Discord/games
+        // work seamlessly once the user connects their synced subscription.
+        _enabledTunForTempProxy = false;
         if (!mounted) return;
         context.showNotifier(
           'Вход через Telegram выполнен',
@@ -727,6 +775,40 @@ class _LuckyAccountViewState extends ConsumerState<LuckyAccountView> {
                         ),
                       ],
                     ),
+                    if (system.isDesktop &&
+                        !ref.watch(
+                          patchClashConfigProvider.select((s) => s.tun.enable),
+                        ) &&
+                        ref.watch(isStartProvider)) ...[
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Telegram Desktop не подключается без TUN? Нажмите, чтобы временно подключить локальный прокси:',
+                              style: AppTextStyle.caption1
+                                  .of(context)
+                                  .copyWith(color: cs.onSurfaceVariant),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          OutlinedButton(
+                            onPressed: () {
+                              final port = ref
+                                  .read(patchClashConfigProvider)
+                                  .mixedPort;
+                              final effectivePort = port > 0 ? port : 7890;
+                              unawaited(
+                                _launchExternal(
+                                  'tg://socks?server=127.0.0.1&port=$effectivePort',
+                                ),
+                              );
+                            },
+                            child: const Text('Прокси в TG'),
+                          ),
+                        ],
+                      ),
+                    ],
                   ] else
                     TonalButton(
                       size: TonalButtonSize.bar,
