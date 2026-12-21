@@ -7,9 +7,18 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 const luckySiteUrl = 'https://lucky-internet.com';
 const luckyCabinetUrl = 'https://lucky-internet.com/cabinet';
+const luckyHelpUrl = 'https://lucky-internet.com/cabinet/help';
 const luckyBotUrl = 'https://t.me/luckyinternetbot';
 const luckyTelegramProxyConfigUrl = 'https://lucky-internet.com/custom/tg-auth.yaml';
 const luckyNewsFeedUrl = 'https://lucky-internet.com/custom/news.json';
+
+bool isLuckyManagedProfileUrl(String url) {
+  final uri = Uri.tryParse(url.trim());
+  final host = uri?.host.toLowerCase() ?? '';
+  if (host.isEmpty) return false;
+  return host == 'lucky-internet.com' ||
+      host.endsWith('.lucky-internet.com');
+}
 
 class LuckyApiException implements Exception {
   const LuckyApiException(this.message, {this.statusCode, this.code});
@@ -498,6 +507,145 @@ class LuckyPaymentStatus {
   bool get isTerminal => isFulfilled || isReview || isFailed;
 }
 
+class LuckySupportAttachment {
+  const LuckySupportAttachment({
+    required this.id,
+    required this.name,
+    required this.size,
+    required this.kind,
+    this.removed = false,
+  });
+
+  final int id;
+  final String name;
+  final int size;
+  final String kind;
+  final bool removed;
+}
+
+class LuckySupportTicket {
+  const LuckySupportTicket({
+    required this.id,
+    required this.status,
+    required this.lastAuthor,
+    this.subject,
+    this.createdAt,
+    this.updatedAt,
+    this.closedAt,
+    this.unread = 0,
+    this.previewText,
+    this.previewAuthor,
+    this.previewFile,
+    this.previewAt,
+  });
+
+  final int id;
+  final String status;
+  final String lastAuthor;
+  final String? subject;
+  final String? createdAt;
+  final String? updatedAt;
+  final String? closedAt;
+  final int unread;
+  final String? previewText;
+  final String? previewAuthor;
+  final String? previewFile;
+  final String? previewAt;
+
+  bool get isOpen => status == 'open';
+  bool get isClosed => status == 'closed';
+  String get displayTitle {
+    final s = subject?.trim();
+    if (s != null && s.isNotEmpty) return s;
+    return 'Обращение #$id';
+  }
+}
+
+class LuckySupportMessage {
+  const LuckySupportMessage({
+    required this.author,
+    required this.body,
+    this.attachments = const [],
+    this.createdAt,
+  });
+
+  final String author;
+  final String body;
+  final List<LuckySupportAttachment> attachments;
+  final String? createdAt;
+
+  bool get isClient => author == 'client';
+  bool get isAi => author == 'ai';
+  bool get isSystem => author == 'system';
+  bool get isSupport => author == 'support';
+}
+
+class LuckySupportThread {
+  const LuckySupportThread({
+    required this.ticket,
+    required this.messages,
+    this.aiActive = false,
+    this.unread = 0,
+  });
+
+  final LuckySupportTicket ticket;
+  final List<LuckySupportMessage> messages;
+  final bool aiActive;
+  final int unread;
+}
+
+class LuckyTopupMethodBonus {
+  const LuckyTopupMethodBonus({
+    required this.percent,
+    this.min,
+    this.max,
+  });
+
+  final int percent;
+  final LuckyMoney? min;
+  final LuckyMoney? max;
+}
+
+class LuckyTopupMethod {
+  const LuckyTopupMethod({
+    required this.provider,
+    required this.title,
+    this.method,
+    this.hint,
+    this.amounts,
+    this.bonus,
+    this.needsEmail = false,
+  });
+
+  final String provider;
+  final String title;
+  final String? method;
+  final String? hint;
+  final List<LuckyMoney>? amounts;
+  final LuckyTopupMethodBonus? bonus;
+  final bool needsEmail;
+
+  String get key => '$provider:${method ?? ''}';
+}
+
+class LuckyTopupOptions {
+  const LuckyTopupOptions({
+    required this.currency,
+    required this.balance,
+    required this.min,
+    required this.max,
+    required this.presets,
+    required this.methods,
+  });
+
+  final String currency;
+  final LuckyMoney balance;
+  final LuckyMoney min;
+  final LuckyMoney max;
+  final List<LuckyMoney> presets;
+  final List<LuckyTopupMethod> methods;
+}
+
 class LuckyApiClient {
   LuckyApiClient._internal()
     : _dio = Dio(
@@ -785,6 +933,7 @@ class LuckyApiClient {
     await clearSession();
     snapshotNotifier.value = const LuckyAccountSnapshot();
     appBonusNotifier.value = null;
+    supportUnreadNotifier.value = 0;
   }
 
   final ValueNotifier<LuckyAccountSnapshot?> snapshotNotifier = ValueNotifier(
@@ -793,6 +942,7 @@ class LuckyApiClient {
 
   void updateSnapshot(LuckyAccountSnapshot snapshot) {
     snapshotNotifier.value = snapshot;
+    supportUnreadNotifier.value = snapshot.user?.supportUnread ?? 0;
   }
 
   Future<LuckyAccountSnapshot> refreshSnapshot({
@@ -803,6 +953,7 @@ class LuckyApiClient {
       if (user == null) {
         const empty = LuckyAccountSnapshot();
         snapshotNotifier.value = empty;
+        supportUnreadNotifier.value = 0;
         return empty;
       }
       List<LuckySubscription> subs = const [];
@@ -826,6 +977,7 @@ class LuckyApiClient {
         referral: referral,
       );
       snapshotNotifier.value = snap;
+      supportUnreadNotifier.value = user.supportUnread;
       return snap;
     } catch (_) {
       return snapshotNotifier.value ?? const LuckyAccountSnapshot();
@@ -1385,6 +1537,109 @@ class LuckyApiClient {
     );
   }
 
+  Future<LuckyTopupOptions> getTopupOptions() async {
+    final data = await _request('GET', '/api/client/topup');
+    if (data is! Map) {
+      throw const LuckyApiException('Пополнение баланса недоступно');
+    }
+    final currency = _str(data['currency']) ?? 'RUB';
+    final balance =
+        LuckyMoney.fromJson(data['balance'], fallbackCurrency: currency) ??
+        LuckyMoney(minor: 0, currency: currency);
+    final min =
+        LuckyMoney.fromJson(data['min'], fallbackCurrency: currency) ??
+        LuckyMoney(minor: 10000, currency: currency);
+    final max =
+        LuckyMoney.fromJson(data['max'], fallbackCurrency: currency) ??
+        LuckyMoney(minor: 10000000, currency: currency);
+
+    final presets = <LuckyMoney>[];
+    if (data['presets'] is List) {
+      for (final p in data['presets'] as List) {
+        final m = LuckyMoney.fromJson(p, fallbackCurrency: currency);
+        if (m != null && m.minor > 0) presets.add(m);
+      }
+    }
+
+    final methods = <LuckyTopupMethod>[];
+    if (data['methods'] is List) {
+      for (final raw in data['methods'] as List) {
+        if (raw is! Map) continue;
+        final m = Map<String, dynamic>.from(raw);
+        final provider = _str(m['provider']);
+        final title = _str(m['title']);
+        if (provider == null || title == null) continue;
+        List<LuckyMoney>? amounts;
+        if (m['amounts'] is List) {
+          final parsed = <LuckyMoney>[];
+          for (final a in m['amounts'] as List) {
+            final money = LuckyMoney.fromJson(a, fallbackCurrency: currency);
+            if (money != null && money.minor > 0) parsed.add(money);
+          }
+          if (parsed.isNotEmpty) amounts = parsed;
+        }
+        LuckyTopupMethodBonus? bonus;
+        if (m['bonus'] is Map) {
+          final b = Map<String, dynamic>.from(m['bonus'] as Map);
+          final pct = _int(b['percent']) ?? 0;
+          if (pct > 0) {
+            bonus = LuckyTopupMethodBonus(
+              percent: pct,
+              min: LuckyMoney.fromJson(b['min'], fallbackCurrency: currency),
+              max: LuckyMoney.fromJson(b['max'], fallbackCurrency: currency),
+            );
+          }
+        }
+        methods.add(
+          LuckyTopupMethod(
+            provider: provider,
+            title: title,
+            method: _str(m['method']),
+            hint: _str(m['hint']),
+            amounts: amounts,
+            bonus: bonus,
+            needsEmail: m['needs_email'] == true,
+          ),
+        );
+      }
+    }
+
+    return LuckyTopupOptions(
+      currency: currency,
+      balance: balance,
+      min: min,
+      max: max,
+      presets: presets,
+      methods: methods,
+    );
+  }
+
+  Future<LuckyCheckoutResult> topupBalance({
+    required String amount,
+    required String provider,
+    String? method,
+    String? email,
+  }) async {
+    final trimmedEmail = email?.trim();
+    final payload = <String, dynamic>{
+      'amount': amount.trim(),
+      'provider': provider,
+      if (method != null && method.isNotEmpty) 'method': method,
+      if (trimmedEmail != null && trimmedEmail.isNotEmpty)
+        'email': trimmedEmail,
+      'return_url': luckyCabinetUrl,
+    };
+    final data = await _request('POST', '/api/client/topup', data: payload);
+    if (data is! Map) {
+      throw const LuckyApiException('Сервер не вернул данные платежа');
+    }
+    return LuckyCheckoutResult(
+      type: _str(data['type']) ?? 'completed',
+      paymentId: _str(data['payment_id']) ?? '',
+      payUrl: _str(data['pay_url']) ?? _str(data['url']),
+    );
+  }
+
   Future<LuckyPaymentStatus> getPaymentStatus(String paymentId) async {
     final data = await _request(
       'GET',
@@ -1450,6 +1705,188 @@ class LuckyApiClient {
   final ValueNotifier<Set<String>> dismissedBannerIdsNotifier = ValueNotifier(
     const {},
   );
+  final ValueNotifier<int> supportUnreadNotifier = ValueNotifier(0);
+
+  Future<int> refreshSupportUnread() async {
+    try {
+      final data = await _request('GET', '/api/client/support/unread');
+      if (data is Map) {
+        final count = _int(data['tickets']) ?? 0;
+        supportUnreadNotifier.value = count;
+        return count;
+      }
+    } catch (_) {}
+    return supportUnreadNotifier.value;
+  }
+
+  Future<List<LuckySupportTicket>> getSupportTickets() async {
+    final data = await _request('GET', '/api/client/support/tickets');
+    final rawList = switch (data) {
+      List list => list,
+      Map map when map['tickets'] is List => map['tickets'] as List,
+      Map map when map['items'] is List => map['items'] as List,
+      _ => const <dynamic>[],
+    };
+    final result = <LuckySupportTicket>[];
+    var totalUnread = 0;
+    for (final item in rawList) {
+      if (item is! Map) continue;
+      final parsed = _parseSupportTicket(Map<String, dynamic>.from(item));
+      if (parsed != null) {
+        if (parsed.unread > 0) totalUnread++;
+        result.add(parsed);
+      }
+    }
+    supportUnreadNotifier.value = totalUnread;
+    return result;
+  }
+
+  Future<int> createSupportTicket({
+    String? subject,
+    required String body,
+    int? subscriptionId,
+  }) async {
+    final trimmedSubject = subject?.trim();
+    final payload = <String, dynamic>{
+      if (trimmedSubject != null && trimmedSubject.isNotEmpty)
+        'subject': trimmedSubject,
+      'body': body.trim(),
+      if (subscriptionId != null) 'subscription_id': subscriptionId,
+      'files': const <int>[],
+    };
+    final data = await _request(
+      'POST',
+      '/api/client/support/tickets',
+      data: payload,
+    );
+    if (data is Map) {
+      final id = _int(data['ticket_id']) ?? _int(data['id']);
+      if (id != null && id > 0) return id;
+    }
+    throw const LuckyApiException('Не удалось создать обращение');
+  }
+
+  Future<LuckySupportThread> getSupportTicket(int id) async {
+    final data = await _request('GET', '/api/client/support/tickets/$id');
+    if (data is! Map) {
+      throw const LuckyApiException('Не удалось загрузить обращение');
+    }
+    final thread = _parseSupportThread(Map<String, dynamic>.from(data));
+    unawaited(refreshSupportUnread());
+    return thread;
+  }
+
+  Future<LuckySupportThread> replySupportTicket(
+    int id, {
+    required String body,
+  }) async {
+    final data = await _request(
+      'POST',
+      '/api/client/support/tickets/$id',
+      data: {'body': body.trim(), 'files': const <int>[]},
+    );
+    if (data is! Map) {
+      throw const LuckyApiException('Не удалось отправить сообщение');
+    }
+    return _parseSupportThread(Map<String, dynamic>.from(data));
+  }
+
+  Future<LuckySupportThread> askSupportOperator(int id) async {
+    final data = await _request(
+      'POST',
+      '/api/client/support/tickets/$id/operator',
+      data: const <String, dynamic>{},
+    );
+    if (data is! Map) {
+      throw const LuckyApiException('Не удалось переключить на оператора');
+    }
+    return _parseSupportThread(Map<String, dynamic>.from(data));
+  }
+
+  Future<void> closeSupportTicket(int id) async {
+    await _request(
+      'POST',
+      '/api/client/support/tickets/$id/close',
+      data: const <String, dynamic>{},
+    );
+    unawaited(refreshSupportUnread());
+  }
+
+  LuckySupportTicket? _parseSupportTicket(Map<String, dynamic> map) {
+    final id = _int(map['id']);
+    if (id == null || id <= 0) return null;
+    final preview = map['preview'] is Map
+        ? Map<String, dynamic>.from(map['preview'] as Map)
+        : null;
+    return LuckySupportTicket(
+      id: id,
+      status: _str(map['status']) ?? 'open',
+      lastAuthor: _str(map['last_author']) ?? 'client',
+      subject: _str(map['subject']),
+      createdAt: _str(map['created_at']),
+      updatedAt: _str(map['updated_at']),
+      closedAt: _str(map['closed_at']),
+      unread: _int(map['unread']) ?? 0,
+      previewText: _str(preview?['text']),
+      previewAuthor: _str(preview?['author']),
+      previewFile: _str(preview?['file']),
+      previewAt: _str(preview?['at']),
+    );
+  }
+
+  LuckySupportThread _parseSupportThread(Map<String, dynamic> map) {
+    final ticketRaw = map['ticket'] is Map
+        ? Map<String, dynamic>.from(map['ticket'] as Map)
+        : map;
+    final ticket =
+        _parseSupportTicket(ticketRaw) ??
+        const LuckySupportTicket(id: 0, status: 'open', lastAuthor: 'client');
+    final messages = <LuckySupportMessage>[];
+    if (map['messages'] is List) {
+      for (final item in map['messages'] as List) {
+        if (item is! Map) continue;
+        final m = Map<String, dynamic>.from(item);
+        final attachments = <LuckySupportAttachment>[];
+        if (m['attachments'] is List) {
+          for (final att in m['attachments'] as List) {
+            if (att is! Map) continue;
+            final a = Map<String, dynamic>.from(att);
+            final attId = _int(a['id']);
+            final name = _str(a['name']);
+            if (attId != null && name != null) {
+              attachments.add(
+                LuckySupportAttachment(
+                  id: attId,
+                  name: name,
+                  size: _int(a['size']) ?? 0,
+                  kind: _str(a['kind']) ?? 'file',
+                  removed: a['removed'] == true,
+                ),
+              );
+            }
+          }
+        }
+        messages.add(
+          LuckySupportMessage(
+            author: _str(m['author']) ?? 'support',
+            body: m['body']?.toString() ?? '',
+            attachments: attachments,
+            createdAt: _str(m['created_at']),
+          ),
+        );
+      }
+    }
+    final ai = map['ai'] is Map
+        ? Map<String, dynamic>.from(map['ai'] as Map)
+        : null;
+    final aiActive = _str(ai?['state']) == 'active';
+    return LuckySupportThread(
+      ticket: ticket,
+      messages: messages,
+      aiActive: aiActive,
+      unread: _int(map['unread']) ?? 0,
+    );
+  }
 
   int get unreadNewsCount {
     final seen = seenNewsIdsNotifier.value;

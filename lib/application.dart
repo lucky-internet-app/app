@@ -13,6 +13,7 @@ import 'package:fl_clash/manager/manager.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/plugins/app.dart';
 import 'package:fl_clash/providers/providers.dart';
+import 'package:fl_clash/services/lucky_selections.dart';
 import 'package:fl_clash/state.dart';
 import 'package:fl_clash/ui/ui.dart';
 import 'package:material_ui/material_ui.dart';
@@ -80,7 +81,7 @@ class ApplicationState extends ConsumerState<Application> {
       } else {
         exit(0);
       }
-      unawaited(_ensureLuckyDesktopDefaults());
+      unawaited(_ensureLuckyDefaults());
       _scheduleStartupProfileUpdate();
       _autoUpdateProfilesTask();
       _initLink();
@@ -104,22 +105,116 @@ class ApplicationState extends ConsumerState<Application> {
     });
   }
 
-  Future<void> _ensureLuckyDesktopDefaults() async {
-    if (!system.isDesktop) return;
+  Future<void> _ensureLuckyDefaults() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      const key = 'lucky_desktop_defaults_v1';
-      if (prefs.getBool(key) == true) return;
-      await prefs.setBool(key, true);
-      if (!mounted) return;
-      final sysProxy = ref.read(networkSettingProvider).systemProxy;
-      final tunEnable = ref.read(patchClashConfigProvider).tun.enable;
-      if (!sysProxy && !tunEnable && ref.read(systemProxyAllowedProvider)) {
-        ref
-            .read(networkSettingProvider.notifier)
-            .update((state) => state.copyWith(systemProxy: true));
+      if (system.isDesktop) {
+        const desktopKey = 'lucky_desktop_defaults_v1';
+        if (prefs.getBool(desktopKey) != true) {
+          await prefs.setBool(desktopKey, true);
+          if (!mounted) return;
+          final sysProxy = ref.read(networkSettingProvider).systemProxy;
+          final tunEnable = ref.read(patchClashConfigProvider).tun.enable;
+          if (!sysProxy && !tunEnable && ref.read(systemProxyAllowedProvider)) {
+            ref
+                .read(networkSettingProvider.notifier)
+                .update((state) => state.copyWith(systemProxy: true));
+          }
+        }
       }
+      const delayKey = 'lucky_delay_defaults_v2';
+      if (prefs.getBool(delayKey) != true) {
+        await prefs.setBool(delayKey, true);
+        if (!mounted) return;
+        var changed = false;
+        if (!ref.read(patchClashConfigProvider).unifiedDelay) {
+          ref
+              .read(patchClashConfigProvider.notifier)
+              .update((state) => state.copyWith(unifiedDelay: true));
+          changed = true;
+        }
+        final currentUrl = ref.read(appSettingProvider).testUrl.trim();
+        if (currentUrl.isEmpty ||
+            currentUrl == 'http://cp.cloudflare.com/generate_204') {
+          ref
+              .read(appSettingProvider.notifier)
+              .update((state) => state.copyWith(testUrl: defaultTestUrl));
+          changed = true;
+        }
+        if (changed) {
+          ref
+              .read(setupActionProvider.notifier)
+              .applyProfileDebounce(silence: true, force: true);
+        }
+      }
+      if (system.isAndroid) {
+        const androidBypassKey = 'lucky_android_ru_bypass_v1';
+        if (prefs.getBool(androidBypassKey) != true) {
+          final currentAccess = ref.read(vpnSettingProvider).accessControlProps;
+          if (!currentAccess.enable) {
+            final packages = await ref
+                .read(systemActionProvider.notifier)
+                .getPackages();
+            if (!mounted) return;
+            if (packages.isNotEmpty) {
+              final ruPackages = [
+                for (final item in packages)
+                  if (isRussianPackage(item.packageName)) item.packageName,
+              ]..sort();
+              ref.read(vpnSettingProvider.notifier).update(
+                    (state) => state.copyWith(
+                      accessControlProps: state.accessControlProps.copyWith(
+                        enable: true,
+                        mode: AccessControlMode.rejectSelected,
+                        rejectList:
+                            {
+                              ...state.accessControlProps.rejectList,
+                              ...ruPackages,
+                            }.toList()..sort(),
+                      ),
+                    ),
+                  );
+              await prefs.setBool(androidBypassKey, true);
+            }
+          } else {
+            await prefs.setBool(androidBypassKey, true);
+          }
+        }
+      }
+      await _restoreLuckyProxySelections();
     } catch (_) {}
+  }
+
+  Future<void> _restoreLuckyProxySelections() async {
+    if (!mounted) return;
+    final profiles = ref.read(profilesProvider);
+    final currentId = ref.read(currentProfileIdProvider);
+    var currentRestored = false;
+    for (final profile in profiles) {
+      final saved = await LuckySelections.loadFor(profile);
+      if (!mounted) return;
+      if (profile.selectedMap.isNotEmpty) {
+        unawaited(LuckySelections.save(profile, profile.selectedMap));
+      }
+      if (saved.isEmpty) continue;
+      final merged = <String, String>{...saved, ...profile.selectedMap};
+      if (merged.length > profile.selectedMap.length) {
+        ref
+            .read(profilesProvider.notifier)
+            .updateProfile(
+              profile.id,
+              (p) => p.copyWith(selectedMap: {...saved, ...p.selectedMap}),
+            );
+        if (profile.id == currentId) {
+          currentRestored = true;
+        }
+      }
+    }
+    if (currentRestored && mounted) {
+      unawaited(
+        ref.read(proxiesActionProvider.notifier).resendPicksSince(const {}),
+      );
+    }
   }
 
   void _scheduleStartupProfileUpdate() {

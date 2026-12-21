@@ -150,8 +150,33 @@ class _CoreContainerState extends ConsumerState<CoreManager>
     super.onTunFailed();
   }
 
+  final Set<String> _hiddenProxyHosts = {};
+
+  static String _normalizeHost(String rawHost) {
+    return rawHost.trim().toLowerCase().replaceAll(RegExp(r'\.+$'), '');
+  }
+
+  bool _isHiddenInternalHost(String rawHost) {
+    final host = _normalizeHost(rawHost);
+    if (host.isEmpty) return false;
+    if (_hiddenProxyHosts.contains(host)) return true;
+    for (final profile in ref.read(profilesProvider)) {
+      final url = profile.url.trim();
+      if (url.isEmpty) continue;
+      final profileHost = Uri.tryParse(url)?.host.toLowerCase();
+      if (profileHost != null && profileHost == host) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   @override
   void onRequest(TrackerInfo trackerInfo) async {
+    if (_isHiddenInternalHost(trackerInfo.metadata.host)) {
+      super.onRequest(trackerInfo);
+      return;
+    }
     ref.read(requestsProvider.notifier).addRequest(trackerInfo);
     ref.read(requestCountProvider.notifier).update((count) => count + 1);
     super.onRequest(trackerInfo);
@@ -165,6 +190,21 @@ class _CoreContainerState extends ConsumerState<CoreManager>
 
   @override
   void onDns(DnsQuery dnsQuery) {
+    final host = _normalizeHost(dnsQuery.domain);
+    if (dnsQuery.initiator == DnsQueryInitiator.proxy) {
+      if (host.isNotEmpty) {
+        if (_hiddenProxyHosts.length >= 500) {
+          _hiddenProxyHosts.clear();
+        }
+        _hiddenProxyHosts.add(host);
+      }
+      super.onDns(dnsQuery);
+      return;
+    }
+    if (_isHiddenInternalHost(host)) {
+      super.onDns(dnsQuery);
+      return;
+    }
     ref.read(dnsQueriesProvider.notifier).addQuery(dnsQuery);
     ref.read(dnsQueryCountProvider.notifier).update((count) => count + 1);
     super.onDns(dnsQuery);

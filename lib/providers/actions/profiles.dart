@@ -13,9 +13,9 @@ class ProfilesAction extends _$ProfilesAction {
         currentProfile.selectedMap[groupName] != proxyName) {
       final selectedMap = Map<String, String>.from(currentProfile.selectedMap)
         ..[groupName] = proxyName;
-      ref
-          .read(profilesProvider.notifier)
-          .put(currentProfile.copyWith(selectedMap: selectedMap));
+      final updated = currentProfile.copyWith(selectedMap: selectedMap);
+      ref.read(profilesProvider.notifier).put(updated);
+      unawaited(LuckySelections.save(updated, selectedMap));
     }
   }
 
@@ -623,14 +623,22 @@ class ProfilesAction extends _$ProfilesAction {
       title: currentAppLocalizations.addProfile,
     );
     if (profile != null) {
-      putProfile(profile);
-      if (!isTempTelegramProfile(profile)) {
+      var toSave = profile;
+      if (!isTempTelegramProfile(toSave) && toSave.selectedMap.isEmpty) {
+        final restored = await LuckySelections.loadFor(toSave);
+        if (restored.isNotEmpty) {
+          toSave = toSave.copyWith(selectedMap: restored);
+        }
+      }
+      putProfile(toSave);
+      if (!isTempTelegramProfile(toSave)) {
         await cleanupTempTelegramProfiles(
-          switchToProfileId: profile.id,
+          switchToProfileId: toSave.id,
           stopCoreIfRunningTemp: true,
         );
       }
-      noticeDeviceHeaders(profile, manual: true);
+      noticeDeviceHeaders(toSave, manual: true);
+      return toSave;
     }
     return profile;
   }

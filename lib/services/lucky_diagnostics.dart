@@ -7,6 +7,8 @@ import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/services/lucky_api.dart';
 import 'package:fl_clash/state.dart';
+import 'package:fl_clash/ui/ui.dart';
+import 'package:fl_clash/views/lucky_support.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -48,11 +50,30 @@ Future<void> copyDiagnosticsAndOpenSupport(
 ) async {
   final report = buildLuckyDiagnostics(ref);
   await Clipboard.setData(ClipboardData(text: report));
+  final loggedIn = LuckyApiClient.instance.snapshotNotifier.value?.isLoggedIn ==
+      true;
+  if (loggedIn && context.mounted) {
+    context.showNotifier(
+      'Диагностика скопирована и будет прикреплена к обращению',
+      level: MessageLevel.success,
+    );
+    await BaseNavigator.push<void>(
+      context,
+      const LuckySupportView(
+        initialCompose: true,
+        attachDiagnosticsByDefault: true,
+      ),
+    );
+    return;
+  }
   if (context.mounted) {
     context.showNotifier(
-      'Диагностика скопирована — вставьте в чат с поддержкой',
+      'Диагностика скопирована — вставьте в обращение на сайте',
       level: MessageLevel.success,
     );
   }
-  await launchUrl(Uri.parse(luckyBotUrl), mode: LaunchMode.externalApplication);
+  await launchUrl(
+    Uri.parse(luckyHelpUrl),
+    mode: LaunchMode.externalApplication,
+  );
 }

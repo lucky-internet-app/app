@@ -10,6 +10,7 @@ import 'package:fl_clash/pages/editor.dart';
 import 'package:fl_clash/providers/action.dart';
 import 'package:fl_clash/providers/core.dart';
 import 'package:fl_clash/providers/database.dart';
+import 'package:fl_clash/services/lucky_api.dart';
 import 'package:fl_clash/state.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/widgets/widgets.dart';
@@ -332,6 +333,7 @@ class _EditProfileViewState extends ConsumerState<EditProfileView> {
   Widget build(BuildContext context) {
     final appLocalizations = context.appLocalizations;
     final isUrl = widget.profile.type == ProfileType.url;
+    final isLuckyProtected = isLuckyManagedProfileUrl(widget.profile.url);
     final issue = _attempted ? _issue(appLocalizations) : null;
     final sections = [
       generateSection(
@@ -341,13 +343,14 @@ class _EditProfileViewState extends ConsumerState<EditProfileView> {
             invalid: issue?.field == _ProfileField.label,
             onChanged: _handleChanged,
           ),
-          if (isUrl)
+          if (isUrl && !isLuckyProtected)
             _ProfileUrlField(
               controller: _urlController,
               invalid: issue?.field == _ProfileField.url,
               onChanged: _handleChanged,
             ),
-          _AgeSecretKeyField(controller: _ageSecretKeyController),
+          if (!isLuckyProtected)
+            _AgeSecretKeyField(controller: _ageSecretKeyController),
         ],
       ),
       if (isUrl) ...[
@@ -379,16 +382,18 @@ class _EditProfileViewState extends ConsumerState<EditProfileView> {
           ],
         ),
       ],
-      const ListSectionGap(),
-      generateSection(
-        items: [
-          _ProfileFileItem(
-            fileInfoNotifier: _fileInfoNotifier,
-            onEdit: _editProfileFile,
-            onUpload: _uploadProfileFile,
-          ),
-        ],
-      ),
+      if (!isLuckyProtected) ...[
+        const ListSectionGap(),
+        generateSection(
+          items: [
+            _ProfileFileItem(
+              fileInfoNotifier: _fileInfoNotifier,
+              onEdit: _editProfileFile,
+              onUpload: _uploadProfileFile,
+            ),
+          ],
+        ),
+      ],
     ];
     return FocusTraversalGroup(
       policy: PageTraversalPolicy(),

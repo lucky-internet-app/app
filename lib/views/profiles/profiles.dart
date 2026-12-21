@@ -4,6 +4,7 @@ import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
+import 'package:fl_clash/services/lucky_api.dart';
 import 'package:fl_clash/state.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/views/dashboard/widgets/profile_detail.dart'
@@ -414,6 +415,7 @@ class ProfileItem extends ConsumerWidget {
     final isUrl = profile.type == ProfileType.url;
     final isCustom = profile.type == ProfileType.custom;
     final simple = ref.watch(simpleModeProvider);
+    final isLuckyProtected = isLuckyManagedProfileUrl(profile.url);
     return [
       if (!simple)
         CommonPopupMenuItem(
@@ -459,7 +461,7 @@ class ProfileItem extends ConsumerWidget {
           label: appLocalizations.profileDetails,
           onPressed: () => showProfileDetailSheet(context),
         ),
-      if (!isCustom && (isUrl || !simple))
+      if (!isCustom && !isLuckyProtected && (isUrl || !simple))
         CommonPopupMenuItem(
           glyph: AppGlyphs.moreCircle,
           label: appLocalizations.more,

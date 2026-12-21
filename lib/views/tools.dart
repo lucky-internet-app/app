@@ -27,6 +27,8 @@ import 'disclaimer.dart';
 import 'lucky_account.dart';
 import 'lucky_news.dart';
 import 'lucky_store.dart';
+import 'lucky_support.dart';
+import 'lucky_topup.dart';
 import 'theme.dart';
 
 class ToolsView extends ConsumerStatefulWidget {
@@ -70,8 +72,10 @@ class _ToolViewState extends ConsumerState<ToolsView> {
         items: const [
           _LuckyAccountItem(),
           _LuckyStoreItem(),
+          _LuckyTopupItem(),
           _LuckyReferralItem(),
           _LuckyNewsItem(),
+          _LuckySupportItem(),
           _LuckyDiagnosticsItem(),
         ],
       ),
@@ -482,16 +486,108 @@ class _LuckyNewsItem extends StatelessWidget {
   }
 }
 
+class _LuckyTopupItem extends StatelessWidget {
+  const _LuckyTopupItem();
+
+  @override
+  Widget build(BuildContext context) {
+    final api = LuckyApiClient.instance;
+    return ValueListenableBuilder<LuckyAccountSnapshot?>(
+      valueListenable: api.snapshotNotifier,
+      builder: (context, snap, _) {
+        final loggedIn = snap?.isLoggedIn == true;
+        final balance = snap?.user?.balance;
+        final subtitle = !loggedIn
+            ? 'Войдите, чтобы пополнить счёт в приложении'
+            : (balance != null && balance.isNotEmpty)
+            ? 'Текущий баланс: $balance'
+            : 'Пополнение баланса в приложении';
+        return ListItem(
+          leading: const GlyphIcon(AppGlyphs.add),
+          title: const Text('Пополнить баланс'),
+          subtitle: Text(subtitle),
+          trailing: const GlyphIcon(AppGlyphs.chevronForward),
+          onTap: () {
+            if (loggedIn) {
+              unawaited(
+                BaseNavigator.push<bool>(
+                  context,
+                  LuckyTopupView(userEmail: snap?.user?.email),
+                ).then((done) {
+                  if (done == true) {
+                    unawaited(api.refreshSnapshot());
+                  }
+                }),
+              );
+            } else {
+              unawaited(
+                BaseNavigator.push(context, const LuckyAccountView()),
+              );
+            }
+          },
+        );
+      },
+    );
+  }
+}
+
+class _LuckySupportItem extends StatelessWidget {
+  const _LuckySupportItem();
+
+  @override
+  Widget build(BuildContext context) {
+    final api = LuckyApiClient.instance;
+    return ValueListenableBuilder<LuckyAccountSnapshot?>(
+      valueListenable: api.snapshotNotifier,
+      builder: (context, snap, _) {
+        final loggedIn = snap?.isLoggedIn == true;
+        return ValueListenableBuilder<int>(
+          valueListenable: api.supportUnreadNotifier,
+          builder: (context, unread, _) {
+            final subtitle = !loggedIn
+                ? 'lucky-internet.com/cabinet/help'
+                : unread > 0
+                ? 'Новых ответов: $unread · Открыть обращения'
+                : 'Мои обращения и чат с поддержкой';
+            return ListItem(
+              leading: const GlyphIcon(AppGlyphs.support),
+              title: const Text('Поддержка и обращения'),
+              subtitle: Text(subtitle),
+              trailing: GlyphIcon(
+                loggedIn ? AppGlyphs.chevronForward : AppGlyphs.openExternal,
+              ),
+              onTap: () {
+                if (loggedIn) {
+                  unawaited(
+                    BaseNavigator.push(context, const LuckySupportView()),
+                  );
+                } else {
+                  unawaited(
+                    launchUrl(
+                      Uri.parse(luckyHelpUrl),
+                      mode: LaunchMode.externalApplication,
+                    ),
+                  );
+                }
+              },
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
 class _LuckyDiagnosticsItem extends ConsumerWidget {
   const _LuckyDiagnosticsItem();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     return ListItem(
-      leading: const GlyphIcon(AppGlyphs.support),
-      title: const Text('Диагностика и поддержка'),
-      subtitle: const Text('Скопировать сводку и открыть @luckyinternetbot'),
-      trailing: const GlyphIcon(AppGlyphs.copy),
+      leading: const GlyphIcon(AppGlyphs.info),
+      title: const Text('Диагностика для поддержки'),
+      subtitle: const Text('Создать обращение с данными устройства и сети'),
+      trailing: const GlyphIcon(AppGlyphs.chevronForward),
       onTap: () => unawaited(copyDiagnosticsAndOpenSupport(context, ref)),
     );
   }

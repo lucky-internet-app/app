@@ -5,6 +5,7 @@ import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
+import 'package:fl_clash/services/lucky_api.dart';
 import 'package:fl_clash/state.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/views/profiles/preview.dart';
@@ -169,6 +170,7 @@ class _ProfileDetailSheetState extends ConsumerState<ProfileDetailSheet>
     final appLocalizations = context.appLocalizations;
     final subscriptionInfo = profile.subscriptionInfo;
     final simple = ref.watch(simpleModeProvider);
+    final isLuckyProtected = isLuckyManagedProfileUrl(profile.url);
     return CommonScaffold(
       title: profile.realLabel,
       iconActions: [
@@ -179,7 +181,7 @@ class _ProfileDetailSheetState extends ConsumerState<ProfileDetailSheet>
             isLoading: isUpdating,
             onPressed: () => syncProfile(ref, profile),
           ),
-        if (!simple)
+        if (!simple && !isLuckyProtected)
           IconButtonData(
             glyph: AppGlyphs.eye,
             tooltip: appLocalizations.runtimeConfig,

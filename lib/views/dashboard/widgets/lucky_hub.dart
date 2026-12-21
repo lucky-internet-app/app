@@ -10,6 +10,8 @@ import 'package:fl_clash/ui/ui.dart';
 import 'package:fl_clash/views/lucky_account.dart';
 import 'package:fl_clash/views/lucky_news.dart';
 import 'package:fl_clash/views/lucky_store.dart';
+import 'package:fl_clash/views/lucky_support.dart';
+import 'package:fl_clash/views/lucky_topup.dart';
 import 'package:fl_clash/widgets/lucky_meters.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -90,6 +92,21 @@ class _LuckyDashboardHubState extends ConsumerState<LuckyDashboardHub> {
       if (tag == ref.read(appSettingProvider).hiddenUpdate) return;
       _availableReleaseNotifier.value = release;
     } catch (_) {}
+  }
+
+  Future<void> _openSupport() async {
+    await BaseNavigator.push<void>(context, const LuckySupportView());
+    unawaited(LuckyApiClient.instance.refreshSupportUnread());
+  }
+
+  Future<void> _openTopup(LuckyAccountSnapshot snap) async {
+    final done = await BaseNavigator.push<bool>(
+      context,
+      LuckyTopupView(userEmail: snap.user?.email),
+    );
+    if (done == true) {
+      unawaited(LuckyApiClient.instance.refreshSnapshot());
+    }
   }
 
   Future<void> _openStore(LuckyAccountSnapshot snap) async {
@@ -195,6 +212,8 @@ class _LuckyDashboardHubState extends ConsumerState<LuckyDashboardHub> {
                       BaseNavigator.push(context, const LuckyAccountView()),
                     ),
                     onRenew: () => unawaited(_openStore(snap)),
+                    onTopup: () => unawaited(_openTopup(snap)),
+                    onSupport: () => unawaited(_openSupport()),
                   )
                 else
                   _SignInInviteCard(
@@ -479,6 +498,8 @@ class _SubscriptionStatusCard extends StatelessWidget {
     required this.isVpnRunning,
     required this.onOpenAccount,
     required this.onRenew,
+    required this.onTopup,
+    required this.onSupport,
   });
 
   final LuckyAccountSnapshot snapshot;
@@ -486,6 +507,8 @@ class _SubscriptionStatusCard extends StatelessWidget {
   final bool isVpnRunning;
   final VoidCallback onOpenAccount;
   final VoidCallback onRenew;
+  final VoidCallback onTopup;
+  final VoidCallback onSupport;
 
   @override
   Widget build(BuildContext context) {
@@ -661,11 +684,12 @@ class _SubscriptionStatusCard extends StatelessWidget {
                     ],
                   ),
                 ),
-                const SizedBox(width: 8),
-                if (isAlert)
-                  FilledButton(onPressed: onRenew, child: Text(actionLabel))
-                else
-                  OutlinedButton(onPressed: onRenew, child: Text(actionLabel)),
+                const SizedBox(width: 6),
+                GlyphIcon(
+                  AppGlyphs.chevronForward,
+                  size: 18,
+                  color: cs.onSurfaceVariant,
+                ),
               ],
             ),
             if (trafficStats != null) ...[
@@ -685,6 +709,109 @@ class _SubscriptionStatusCard extends StatelessWidget {
                 devicesLimit: sub.devicesLimit,
               ),
             ],
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: isAlert
+                      ? FilledButton(
+                          style: FilledButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                          ),
+                          onPressed: onRenew,
+                          child: Text(
+                            actionLabel,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        )
+                      : OutlinedButton(
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                          ),
+                          onPressed: onRenew,
+                          child: Text(
+                            actionLabel,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                    ),
+                    onPressed: onTopup,
+                    child: const Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        GlyphIcon(AppGlyphs.add, size: 16),
+                        SizedBox(width: 4),
+                        Flexible(
+                          child: Text(
+                            'Баланс',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: ValueListenableBuilder<int>(
+                    valueListenable:
+                        LuckyApiClient.instance.supportUnreadNotifier,
+                    builder: (context, unread, _) {
+                      return OutlinedButton(
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                        ),
+                        onPressed: onSupport,
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const GlyphIcon(AppGlyphs.support, size: 16),
+                            const SizedBox(width: 4),
+                            const Flexible(
+                              child: Text(
+                                'Помощь',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            if (unread > 0) ...[
+                              const SizedBox(width: 4),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 5,
+                                  vertical: 1,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF18B86A),
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  '$unread',
+                                  style: AppTextStyle.caption2
+                                      .of(context, emphasized: true)
+                                      .copyWith(color: const Color(0xFF04140C)),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
           ],
         ),
       ),

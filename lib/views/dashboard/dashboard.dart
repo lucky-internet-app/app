@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/providers/providers.dart';
+import 'package:fl_clash/services/lucky_api.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/views/lucky_account.dart';
 import 'package:fl_clash/views/lucky_news.dart';
@@ -167,7 +168,13 @@ class _WideCards extends ConsumerWidget {
         ref.watch(
           dashboardStateProvider.select((state) => state.dashboardWidgets),
         );
-    final announcement = ref.watch(announcementProvider) != null;
+    final isLuckyProfile = ref.watch(
+      currentProfileProvider.select(
+        (profile) => profile != null && isLuckyManagedProfileUrl(profile.url),
+      ),
+    );
+    final announcement =
+        !isLuckyProfile && ref.watch(announcementProvider) != null;
     return WideDashboard(
       cards: withFixedCards([
         for (final widget in saved)
@@ -207,7 +214,13 @@ class _MobileDashboard extends ConsumerWidget {
         ref.watch(
           dashboardStateProvider.select((state) => state.dashboardWidgets),
         );
-    final announcement = ref.watch(announcementProvider) != null;
+    final isLuckyProfile = ref.watch(
+      currentProfileProvider.select(
+        (profile) => profile != null && isLuckyManagedProfileUrl(profile.url),
+      ),
+    );
+    final announcement =
+        !isLuckyProfile && ref.watch(announcementProvider) != null;
     final top = MediaQuery.paddingOf(context).top + 4;
     final footed = providerMode && !editing;
     // The start button takes the bottom inset when it holds the foot.

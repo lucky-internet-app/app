@@ -12,6 +12,8 @@ import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/ui/ui.dart';
 import 'package:fl_clash/views/lucky_news.dart';
 import 'package:fl_clash/views/lucky_store.dart';
+import 'package:fl_clash/views/lucky_support.dart';
+import 'package:fl_clash/views/lucky_topup.dart';
 import 'package:fl_clash/widgets/lucky_meters.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/services.dart';
@@ -610,6 +612,16 @@ class _LuckyAccountViewState extends ConsumerState<LuckyAccountView> {
     }
   }
 
+  Future<void> _openTopup() async {
+    final done = await BaseNavigator.push<bool>(
+      context,
+      LuckyTopupView(userEmail: _user?.email),
+    );
+    if (done == true && mounted) {
+      await _loadAccount();
+    }
+  }
+
   Future<void> _openStore({
     int? subscriptionId,
     String? title,
@@ -925,6 +937,17 @@ class _LuckyAccountViewState extends ConsumerState<LuckyAccountView> {
                 child: const Text('Выйти'),
               ),
             ),
+            ListItem(
+              leading: const GlyphIcon(AppGlyphs.add),
+              title: const Text('Пополнить баланс'),
+              subtitle: Text(
+                user.balance != null && user.balance!.isNotEmpty
+                    ? 'Текущий баланс: ${user.balance}'
+                    : 'Пополнение счёта в приложении',
+              ),
+              trailing: const GlyphIcon(AppGlyphs.chevronForward),
+              onTap: _busy ? null : () => unawaited(_openTopup()),
+            ),
           ],
         ),
         ValueListenableBuilder<LuckyAppBonus?>(
@@ -1211,6 +1234,31 @@ class _LuckyAccountViewState extends ConsumerState<LuckyAccountView> {
               trailing: const GlyphIcon(AppGlyphs.openExternal),
               onTap: () => unawaited(_openStore()),
             ),
+            ValueListenableBuilder<int>(
+              valueListenable: _api.supportUnreadNotifier,
+              builder: (context, unread, _) {
+                return ListItem(
+                  leading: const GlyphIcon(AppGlyphs.support),
+                  title: const Text('Поддержка и обращения'),
+                  subtitle: Text(
+                    unread > 0
+                        ? 'Есть новые ответы ($unread) · Чат в приложении'
+                        : 'Мои обращения и чат с поддержкой в приложении',
+                  ),
+                  trailing: const GlyphIcon(AppGlyphs.chevronForward),
+                  onTap: () => unawaited(
+                    BaseNavigator.push(context, const LuckySupportView()),
+                  ),
+                );
+              },
+            ),
+            ListItem(
+              leading: const GlyphIcon(AppGlyphs.globe),
+              title: const Text('Помощь и тикеты на сайте'),
+              subtitle: const Text('lucky-internet.com/cabinet/help'),
+              trailing: const GlyphIcon(AppGlyphs.openExternal),
+              onTap: () => unawaited(_launchExternal(luckyHelpUrl)),
+            ),
             ListItem(
               leading: const GlyphIcon(AppGlyphs.globe),
               title: const Text('Веб-кабинет и пополнение баланса'),
@@ -1220,18 +1268,18 @@ class _LuckyAccountViewState extends ConsumerState<LuckyAccountView> {
             ),
             ListItem(
               leading: const GlyphIcon(AppGlyphs.send),
-              title: const Text('Поддержка в Telegram'),
+              title: const Text('Telegram-бот'),
               subtitle: const Text('@luckyinternetbot'),
               trailing: const GlyphIcon(AppGlyphs.openExternal),
               onTap: () => unawaited(_launchExternal(luckyBotUrl)),
             ),
             ListItem(
-              leading: const GlyphIcon(AppGlyphs.support),
+              leading: const GlyphIcon(AppGlyphs.info),
               title: const Text('Диагностика для поддержки'),
               subtitle: const Text(
-                'Скопировать сводку (версия, ОС, профиль) и открыть бота',
+                'Создать обращение с диагностикой устройства',
               ),
-              trailing: const GlyphIcon(AppGlyphs.copy),
+              trailing: const GlyphIcon(AppGlyphs.chevronForward),
               onTap: () =>
                   unawaited(copyDiagnosticsAndOpenSupport(context, ref)),
             ),

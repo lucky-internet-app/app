@@ -152,9 +152,12 @@ class ProxiesAction extends _$ProxiesAction {
         .read(profilesProvider.notifier)
         .updateProfile(
           profileId,
-          (profile) => profile.copyWith(
-            selectedMap: {...profile.selectedMap, groupName: proxyName},
-          ),
+          (profile) {
+            final updatedMap = {...profile.selectedMap, groupName: proxyName};
+            final updated = profile.copyWith(selectedMap: updatedMap);
+            unawaited(LuckySelections.save(updated, updatedMap));
+            return updated;
+          },
         );
   }
 
