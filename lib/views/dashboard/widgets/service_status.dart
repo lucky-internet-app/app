@@ -93,11 +93,11 @@ class _ServiceView {
   };
 
   (String, Color) statusOf(BuildContext context) => switch (check) {
-    ServiceCheck(status: ServiceProbeStatus.available, :final delay) => (
-      delay != null
-          ? '$delay ms'
+    ServiceCheck(status: ServiceProbeStatus.available, :final region) => (
+      region != null && region.isNotEmpty
+          ? '${_statusLabel(context, ServiceProbeStatus.available)} · $region'
           : _statusLabel(context, ServiceProbeStatus.available),
-      context.colorScheme.onSurfaceVariant,
+      context.colorScheme.success,
     ),
     final ServiceCheck check => (
       _statusLabel(context, check.status),

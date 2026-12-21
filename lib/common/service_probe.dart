@@ -10,18 +10,18 @@ const routedOutbound = '';
 
 /// [id] must match the checker name registered in core/service_check.go.
 enum ServiceTarget {
-  google('google', 'Google', 'google'),
-  github('github', 'GitHub', 'github'),
   youtube('youtube', 'YouTube', 'youtube'),
+  discord('discord', 'Discord', 'discord'),
   chatgpt('chatgpt', 'ChatGPT', 'openai'),
+  google('google', 'Google', 'google'),
   claude('claude', 'Claude', 'claude'),
   gemini('gemini', 'Gemini', 'gemini'),
   netflix('netflix', 'Netflix', 'netflix'),
+  tiktok('tiktok', 'TikTok', 'tiktok'),
+  spotify('spotify', 'Spotify', 'spotify'),
+  github('github', 'GitHub', 'github'),
   disneyPlus('disney-plus', 'Disney+', 'disneyplus'),
   primeVideo('prime-video', 'Prime Video', 'primevideo'),
-  spotify('spotify', 'Spotify', 'spotify'),
-  tiktok('tiktok', 'TikTok', 'tiktok'),
-  discord('discord', 'Discord', 'discord'),
   gosuslugi('gosuslugi', 'Госуслуги', 'gosuslugi'),
   sberbank('sberbank', 'Сбербанк', 'sberbank'),
   vk('vk', 'VK', 'vk'),

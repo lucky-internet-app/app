@@ -13,6 +13,7 @@ import 'package:fl_clash/views/lucky_store.dart';
 import 'package:fl_clash/views/lucky_support.dart';
 import 'package:fl_clash/views/lucky_topup.dart';
 import 'package:fl_clash/widgets/lucky_meters.dart';
+import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -36,6 +37,7 @@ class LuckyDashboardHub extends ConsumerStatefulWidget {
 
 class _LuckyDashboardHubState extends ConsumerState<LuckyDashboardHub> {
   bool _claimingBonus = false;
+  Timer? _supportUnreadTimer;
 
   @override
   void initState() {
@@ -56,6 +58,24 @@ class _LuckyDashboardHubState extends ConsumerState<LuckyDashboardHub> {
       _updateCheckScheduled = true;
       unawaited(_silentDailyUpdateCheck());
     }
+    _supportUnreadTimer = Timer.periodic(
+      const Duration(minutes: 2),
+      (_) {
+        if (!mounted) return;
+        if (!ref.read(appVisibleProvider)) return;
+        if (LuckyApiClient.instance.snapshotNotifier.value?.isLoggedIn !=
+            true) {
+          return;
+        }
+        unawaited(LuckyApiClient.instance.refreshSupportUnread());
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _supportUnreadTimer?.cancel();
+    super.dispose();
   }
 
   Future<void> _claimAppBonus(LuckySubscription sub) async {
@@ -221,7 +241,7 @@ class _LuckyDashboardHubState extends ConsumerState<LuckyDashboardHub> {
                       BaseNavigator.push(context, const LuckyAccountView()),
                     ),
                   ),
-                const _QuickAdBlockRow(),
+                const _QuickControlsSection(),
                 ValueListenableBuilder<LuckyAppBonus?>(
                   valueListenable: LuckyApiClient.instance.appBonusNotifier,
                   builder: (context, bonus, _) {
@@ -943,56 +963,146 @@ class _PinnedContestBanner extends StatelessWidget {
   }
 }
 
-class _QuickAdBlockRow extends ConsumerWidget {
-  const _QuickAdBlockRow();
+class _QuickControlsSection extends ConsumerStatefulWidget {
+  const _QuickControlsSection();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final groups = ref.watch(currentGroupsStateProvider).value;
+  ConsumerState<_QuickControlsSection> createState() =>
+      _QuickControlsSectionState();
+}
+
+class _QuickControlsSectionState extends ConsumerState<_QuickControlsSection> {
+  bool _pickingBest = false;
+
+  static bool _isCandidateNode(Proxy proxy, Set<String> groupNames) {
+    final name = proxy.name.trim();
+    if (name.isEmpty) return false;
+    final upper = name.toUpperCase();
+    if (upper == 'DIRECT' ||
+        upper == 'REJECT' ||
+        upper == 'PASS' ||
+        upper == 'COMPATIBLE') {
+      return false;
+    }
+    if (groupNames.contains(name)) return false;
+    final lower = name.toLowerCase();
+    if (lower.contains('🇷🇺') ||
+        lower.contains('автовыбор') ||
+        lower.contains('fastest') ||
+        lower.contains('first available') ||
+        lower.contains('продлен') ||
+        lower.startsWith('test')) {
+      return false;
+    }
+    return true;
+  }
+
+  Future<void> _pickBestServer(Group mainGroup, Set<String> groupNames) async {
+    if (_pickingBest) return;
+    final candidates = [
+      for (final p in mainGroup.all)
+        if (_isCandidateNode(p, groupNames)) p,
+    ];
+    if (candidates.isEmpty) return;
+
+    setState(() => _pickingBest = true);
+    try {
+      final testUrl = mainGroup.testUrl.takeFirstValid([
+        ref.read(appSettingProvider).testUrl,
+      ]);
+      await ref
+          .read(proxiesActionProvider.notifier)
+          .delayTest(candidates, testUrl);
+      if (!mounted) return;
+      final delays = ref.read(delayDataSourceProvider)[testUrl] ?? const {};
+      Proxy? best;
+      int? bestDelay;
+      for (final candidate in candidates) {
+        final d = delays[candidate.name];
+        if (d != null && d > 0 && (bestDelay == null || d < bestDelay)) {
+          best = candidate;
+          bestDelay = d;
+        }
+      }
+      if (best != null && bestDelay != null) {
+        ref
+            .read(proxiesActionProvider.notifier)
+            .changeProxyDebounce(mainGroup.name, best.name);
+        context.showNotifier(
+          'Лучший сервер: ${best.name} ($bestDelay мс)',
+          level: MessageLevel.success,
+        );
+      } else {
+        context.showNotifier(
+          'Не удалось замерить пинг серверов — проверьте интернет',
+          level: MessageLevel.warning,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _pickingBest = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final visibleGroups = ref.watch(currentGroupsStateProvider).value;
+    final allGroups = ref.watch(groupsProvider);
+    final groupNames = {for (final g in allGroups) g.name};
+
     Group? adGroup;
-    for (final g in groups) {
+    Group? mainGroup;
+    for (final g in visibleGroups) {
       if (g.type != GroupType.Selector) continue;
       final lower = g.name.toLowerCase();
-      if (lower.contains('реклам') || lower.contains('adblock')) {
+      if (adGroup == null &&
+          (lower.contains('реклам') || lower.contains('adblock'))) {
         final names = {for (final p in g.all) p.name.toUpperCase()};
         if (names.contains('REJECT') && names.contains('DIRECT')) {
           adGroup = g;
-          break;
+          continue;
         }
       }
+      mainGroup ??= g;
     }
-    if (adGroup == null) return const SizedBox.shrink();
 
-    final groupName = adGroup.name;
-    final picked = ref.watch(selectedProxyNameProvider(groupName));
-    final current = (picked != null && picked.isNotEmpty)
-        ? picked
-        : (adGroup.now ?? '');
-    final isBlocking = current.toUpperCase() == 'REJECT';
+    final hasBestCandidates =
+        mainGroup != null &&
+        mainGroup.all.where((p) => _isCandidateNode(p, groupNames)).length >= 2;
+    if (adGroup == null && !hasBestCandidates) {
+      return const SizedBox.shrink();
+    }
+
     final cs = context.colorScheme;
     const brandGreen = Color(0xFF18B86A);
 
-    void toggle() {
-      final target = isBlocking ? 'DIRECT' : 'REJECT';
-      ref
-          .read(proxiesActionProvider.notifier)
-          .changeProxyDebounce(groupName, target);
-      context.showNotifier(
-        isBlocking
-            ? 'Блокировка рекламы выключена'
-            : 'Блокировка рекламы включена',
-        level: MessageLevel.info,
-      );
-    }
+    Widget? adCard;
+    if (adGroup != null) {
+      final adGroupName = adGroup.name;
+      final picked = ref.watch(selectedProxyNameProvider(adGroupName));
+      final current = (picked != null && picked.isNotEmpty)
+          ? picked
+          : (adGroup.now ?? '');
+      final isBlocking = current.toUpperCase() == 'REJECT';
 
-    return Padding(
-      padding: const EdgeInsets.only(top: 10),
-      child: InkWell(
+      void toggleAd() {
+        final target = isBlocking ? 'DIRECT' : 'REJECT';
+        ref
+            .read(proxiesActionProvider.notifier)
+            .changeProxyDebounce(adGroupName, target);
+        context.showNotifier(
+          isBlocking
+              ? 'Блокировка рекламы выключена'
+              : 'Блокировка рекламы включена',
+          level: MessageLevel.info,
+        );
+      }
+
+      adCard = InkWell(
         borderRadius: BorderRadius.circular(16),
-        onTap: toggle,
+        onTap: toggleAd,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 220),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(
             color: isBlocking
                 ? brandGreen.withValues(alpha: 0.12)
@@ -1006,29 +1116,26 @@ class _QuickAdBlockRow extends ConsumerWidget {
           ),
           child: Row(
             children: [
-              Text(
-                '🚫',
-                style: AppTextStyle.headline.of(context),
-              ),
-              const SizedBox(width: 10),
+              Text('🚫', style: AppTextStyle.subheadline.of(context)),
+              const SizedBox(width: 8),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Блокировка рекламы',
-                      style: AppTextStyle.subheadline.of(
+                      'Блок рекламы',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTextStyle.footnote.of(
                         context,
                         emphasized: true,
                       ),
                     ),
                     Text(
-                      isBlocking
-                          ? 'Включена · режет баннеры и трекеры'
-                          : 'Выключена · нажмите, чтобы включить',
+                      isBlocking ? 'Включена' : 'Выключена',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: AppTextStyle.caption1.of(context).copyWith(
+                      style: AppTextStyle.caption2.of(context).copyWith(
                         color: isBlocking
                             ? const Color(0xFF34D399)
                             : cs.onSurfaceVariant,
@@ -1037,15 +1144,80 @@ class _QuickAdBlockRow extends ConsumerWidget {
                   ],
                 ),
               ),
+              Switch(value: isBlocking, onChanged: (_) => toggleAd()),
+            ],
+          ),
+        ),
+      );
+    }
+
+    Widget? bestCard;
+    if (hasBestCandidates) {
+      final targetGroup = mainGroup;
+      bestCard = InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: _pickingBest
+            ? null
+            : () => unawaited(_pickBestServer(targetGroup, groupNames)),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+          decoration: BoxDecoration(
+            color: cs.surfaceContainerHigh,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: _pickingBest
+                  ? cs.primary.withValues(alpha: 0.5)
+                  : cs.outlineVariant.withValues(alpha: 0.35),
+            ),
+          ),
+          child: Row(
+            children: [
+              if (_pickingBest)
+                const CommonCircleLoading(size: 18)
+              else
+                Text('🚀', style: AppTextStyle.subheadline.of(context)),
               const SizedBox(width: 8),
-              Switch(
-                value: isBlocking,
-                onChanged: (_) => toggle(),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      _pickingBest ? 'Замер пинга…' : 'Лучший сервер',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTextStyle.footnote.of(
+                        context,
+                        emphasized: true,
+                      ),
+                    ),
+                    Text(
+                      _pickingBest ? 'Ищем быстрый' : 'Автоподбор в 1 тап',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTextStyle.caption2
+                          .of(context)
+                          .copyWith(color: cs.onSurfaceVariant),
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
         ),
-      ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: (adCard != null && bestCard != null)
+          ? Row(
+              children: [
+                Expanded(child: adCard),
+                const SizedBox(width: 8),
+                Expanded(child: bestCard),
+              ],
+            )
+          : (adCard ?? bestCard!),
     );
   }
 }
