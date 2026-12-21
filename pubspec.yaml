@@ -104,7 +104,6 @@ flutter:
     - assets/data/
     - assets/fonts/
     - assets/images/
-    - assets/images/avatar/
     - assets/images/flags/
     - assets/images/services/
     - assets/ca/ca-certificates.crt
