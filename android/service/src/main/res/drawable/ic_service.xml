@@ -1,12 +1,40 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
-    android:viewportWidth="1060"
-    android:viewportHeight="1060">
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+  <!-- Clover crown & stem -->
   <path
-      android:pathData="M247,1019.1L247,1019.1A80.2,80.2 75,0 1,217.6 909.5L702.6,69.5A80.2,80.2 75,0 1,812.2 40.1L812.2,40.1A80.2,80.2 75,0 1,841.5 149.7L356.5,989.7A80.2,80.2 75,0 1,247 1019.1z"
-      android:fillColor="#ffffff"/>
+      android:fillColor="#FFFFFF"
+      android:pathData="M12,1.2 A1.45,1.7 0 1,0 12,4.6 A1.45,1.7 0 1,0 12,1.2 Z M9.45,3.0 A1.65,1.4 0 1,0 9.45,5.8 A1.65,1.4 0 1,0 9.45,3.0 Z M14.55,3.0 A1.65,1.4 0 1,0 14.55,5.8 A1.65,1.4 0 1,0 14.55,3.0 Z M11.2,4.2 L12.8,4.2 L12.8,6.8 L11.2,6.8 Z"/>
+  <!-- Right antenna stem & bulb -->
   <path
-      android:pathData="M842.6,909.3C864.8,947.7 851.6,996.7 813.3,1018.9C774.9,1041 725.8,1027.9 703.7,989.5L547.7,719.4C545.9,716.3 545.9,712.5 547.7,709.4L628.8,568.9C632.6,562.3 642.3,562.3 646.1,568.9L842.6,909.3ZM248.1,39.9C286.4,17.8 335.5,30.9 357.6,69.3L514.2,340.4C515.9,343.5 515.9,347.3 514.2,350.4L433.1,490.8C429.2,497.5 419.6,497.5 415.8,490.8L218.7,149.5C196.6,111.1 209.7,62.1 248.1,39.9Z"
-      android:fillColor="#ffffff"/>
+      android:strokeColor="#FFFFFF"
+      android:strokeWidth="1.35"
+      android:strokeLineCap="round"
+      android:pathData="M18.6,10.2 L21.1,6.0"/>
+  <path
+      android:fillColor="#FFFFFF"
+      android:pathData="M21.15,4.4 A1.35,1.35 0 1,0 21.15,7.1 A1.35,1.35 0 1,0 21.15,4.4 Z"/>
+  <!-- Left & right headphone ears -->
+  <path
+      android:fillColor="#FFFFFF"
+      android:pathData="M2.35,10.9 A1.35,1.35 0 0,1 3.7,12.25 L3.7,15.35 A1.35,1.35 0 0,1 1.0,15.35 L1.0,12.25 A1.35,1.35 0 0,1 2.35,10.9 Z M21.65,10.9 A1.35,1.35 0 0,1 23.0,12.25 L23.0,15.35 A1.35,1.35 0 0,1 20.3,15.35 L20.3,12.25 A1.35,1.35 0 0,1 21.65,10.9 Z"/>
+  <!-- Helmet with transparent visor cutout (evenOdd) -->
+  <path
+      android:fillColor="#FFFFFF"
+      android:fillType="evenOdd"
+      android:pathData="M10.3,6.3 L13.7,6.3 A6.4,6.4 0 0,1 20.1,12.7 L20.1,15.0 A6.4,6.4 0 0,1 13.7,21.4 L10.3,21.4 A6.4,6.4 0 0,1 3.9,15.0 L3.9,12.7 A6.4,6.4 0 0,1 10.3,6.3 Z M10.3,9.0 L13.7,9.0 A4.2,4.2 0 0,1 17.9,13.2 L17.9,14.4 A4.2,4.2 0 0,1 13.7,18.6 L10.3,18.6 A4.2,4.2 0 0,1 6.1,14.4 L6.1,13.2 A4.2,4.2 0 0,1 10.3,9.0 Z"/>
+  <!-- Happy smiling eyes (^ ^) -->
+  <path
+      android:strokeColor="#FFFFFF"
+      android:strokeWidth="1.65"
+      android:strokeLineCap="round"
+      android:pathData="M7.75,12.8 C8.15,11.35 10.45,11.35 10.85,12.8 M13.15,12.8 C13.55,11.35 15.85,11.35 16.25,12.8"/>
+  <!-- Happy smile -->
+  <path
+      android:strokeColor="#FFFFFF"
+      android:strokeWidth="1.45"
+      android:strokeLineCap="round"
+      android:pathData="M10.15,15.35 C10.8,16.85 13.2,16.85 13.85,15.35"/>
 </vector>
