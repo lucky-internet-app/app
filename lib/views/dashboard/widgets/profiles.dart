@@ -11,6 +11,7 @@ import 'package:fl_clash/views/dashboard/layout.dart';
 import 'package:fl_clash/views/dashboard/style.dart';
 import 'package:fl_clash/views/profiles/add.dart';
 import 'package:fl_clash/views/profiles/custom/custom.dart';
+import 'package:fl_clash/widgets/lucky_meters.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -470,7 +471,7 @@ class _Figure extends StatelessWidget {
   }
 }
 
-/// A pill track with the used share filled from the start.
+/// A pill track with the used share filled from the start using a smooth gradient.
 class _UsageBar extends StatelessWidget {
   const _UsageBar({
     required this.value,
@@ -484,20 +485,25 @@ class _UsageBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = luckyUsageGradientColors(value);
+    final clamped = value.clamp(0.0, 1.0).toDouble();
+    final visualWidth = clamped > 0 && clamped < 0.03 ? 0.03 : clamped;
     return ClipRSuperellipse(
       borderRadius: AppRadius.full,
       child: SizedBox(
-        height: 6,
+        height: 7,
         child: ColoredBox(
           color: track,
           child: Align(
             alignment: AlignmentDirectional.centerStart,
             child: FractionallySizedBox(
-              widthFactor: value.clamp(0, 1),
+              widthFactor: visualWidth,
               heightFactor: 1,
-              child: ClipRSuperellipse(
-                borderRadius: AppRadius.full,
-                child: ColoredBox(color: active),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(999),
+                  gradient: LinearGradient(colors: colors),
+                ),
               ),
             ),
           ),

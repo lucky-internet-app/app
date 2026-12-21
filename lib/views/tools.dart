@@ -278,6 +278,7 @@ class _AccessItem extends StatelessWidget {
     return ListItem.open(
       leading: const GlyphIcon(AppGlyphs.appsList),
       title: Text(context.appLocalizations.accessControl),
+      subtitle: const Text('Исключить банки, Госуслуги и MAX из VPN'),
       widget: const AccessView(),
     );
   }

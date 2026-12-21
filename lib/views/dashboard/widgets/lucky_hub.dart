@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
+import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/services/lucky_api.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
@@ -9,6 +10,7 @@ import 'package:fl_clash/ui/ui.dart';
 import 'package:fl_clash/views/lucky_account.dart';
 import 'package:fl_clash/views/lucky_news.dart';
 import 'package:fl_clash/views/lucky_store.dart';
+import 'package:fl_clash/widgets/lucky_meters.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -111,6 +113,9 @@ class _LuckyDashboardHubState extends ConsumerState<LuckyDashboardHub> {
     final hasProfiles = ref.watch(
       profilesProvider.select((list) => list.isNotEmpty),
     );
+    final subscriptionInfo = ref.watch(
+      currentProfileProvider.select((profile) => profile?.subscriptionInfo),
+    );
     final isRunning = ref.watch(isStartProvider);
     final systemProxy = ref.watch(
       networkSettingProvider.select((state) => state.systemProxy),
@@ -184,6 +189,8 @@ class _LuckyDashboardHubState extends ConsumerState<LuckyDashboardHub> {
                 else if (snap != null && snap.isLoggedIn)
                   _SubscriptionStatusCard(
                     snapshot: snap,
+                    subscriptionInfo: subscriptionInfo,
+                    isVpnRunning: isRunning,
                     onOpenAccount: () => unawaited(
                       BaseNavigator.push(context, const LuckyAccountView()),
                     ),
@@ -468,11 +475,15 @@ class _OnboardingCard extends StatelessWidget {
 class _SubscriptionStatusCard extends StatelessWidget {
   const _SubscriptionStatusCard({
     required this.snapshot,
+    required this.subscriptionInfo,
+    required this.isVpnRunning,
     required this.onOpenAccount,
     required this.onRenew,
   });
 
   final LuckyAccountSnapshot snapshot;
+  final SubscriptionInfo? subscriptionInfo;
+  final bool isVpnRunning;
   final VoidCallback onOpenAccount;
   final VoidCallback onRenew;
 
@@ -494,90 +505,186 @@ class _SubscriptionStatusCard extends StatelessWidget {
         sub.daysLeft! <= 3;
 
     final title = sub != null ? sub.title : 'Нет активной подписки';
-    final parts = <String>[];
-    if (sub != null) {
-      if (isExpired) {
-        parts.add('Истекла');
-      } else if (sub.daysLeft != null) {
-        parts.add('Осталось ${sub.daysLeft} дн.');
-      } else {
-        parts.add('Активна');
-      }
-    } else if (snapshot.trial.available) {
-      parts.add('Доступен бесплатный триал');
-    }
+    final sublineParts = <String>[];
     if (user.balance != null && user.balance!.isNotEmpty) {
-      parts.add('Баланс: ${user.balance}');
+      sublineParts.add('Баланс: ${user.balance}');
+    }
+    final expiryText = formatLuckyExpiryShort(
+      sub?.expiresAt,
+      unixSeconds: subscriptionInfo?.expire,
+    );
+    if (expiryText != null && !isExpired) {
+      sublineParts.add(expiryText);
+    } else if (sub == null && snapshot.trial.available) {
+      sublineParts.add('Доступен бесплатный триал');
     }
 
-    final accentColor = (isExpired || isExpiringSoon) ? cs.error : cs.primary;
+    final trafficStats = LuckyTrafficStats.resolve(
+      subscription: sub,
+      subscriptionInfo: subscriptionInfo,
+    );
+    final isAlert = isExpired || isExpiringSoon;
+    final brandGreen = const Color(0xFF18B86A);
+    final accentColor = isAlert
+        ? cs.error
+        : isVpnRunning
+        ? brandGreen
+        : cs.primary;
+    final pillLabel = isExpired
+        ? 'Истекла'
+        : isExpiringSoon
+        ? 'Истекает'
+        : isVpnRunning
+        ? 'Подключён'
+        : 'Активна';
+    final pillBg = isAlert
+        ? cs.error.withValues(alpha: 0.18)
+        : isVpnRunning
+        ? brandGreen.withValues(alpha: 0.20)
+        : cs.onSurface.withValues(alpha: 0.08);
+    final pillFg = isAlert
+        ? cs.error
+        : isVpnRunning
+        ? const Color(0xFF34D399)
+        : cs.onSurfaceVariant;
     final actionLabel = sub == null ? 'Купить' : 'Продлить';
 
     return InkWell(
-      borderRadius: BorderRadius.circular(18),
+      borderRadius: BorderRadius.circular(20),
       onTap: onOpenAccount,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 280),
+        padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
           color: cs.surfaceContainerHigh,
-          borderRadius: BorderRadius.circular(18),
+          gradient: (!isAlert && isVpnRunning)
+              ? LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    brandGreen.withValues(alpha: 0.13),
+                    cs.surfaceContainerHigh,
+                  ],
+                  stops: const [0.0, 0.6],
+                )
+              : null,
+          borderRadius: BorderRadius.circular(20),
           border: Border.all(
-            color: (isExpired || isExpiringSoon)
+            color: isAlert
                 ? cs.error.withValues(alpha: 0.55)
+                : isVpnRunning
+                ? brandGreen.withValues(alpha: 0.45)
                 : cs.outlineVariant.withValues(alpha: 0.4),
           ),
+          boxShadow: [
+            if (isAlert)
+              BoxShadow(
+                color: cs.error.withValues(alpha: 0.16),
+                blurRadius: 18,
+                offset: const Offset(0, 6),
+              )
+            else if (isVpnRunning)
+              BoxShadow(
+                color: brandGreen.withValues(alpha: 0.18),
+                blurRadius: 20,
+                offset: const Offset(0, 6),
+              ),
+          ],
         ),
-        child: Row(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Container(
-              width: 38,
-              height: 38,
-              decoration: BoxDecoration(
-                color: accentColor.withValues(alpha: 0.14),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Center(
-                child: GlyphIcon(
-                  (isExpired || isExpiringSoon)
-                      ? AppGlyphs.warning
-                      : AppGlyphs.bolt,
-                  color: accentColor,
+            Row(
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: accentColor.withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Center(
+                    child: GlyphIcon(
+                      isAlert ? AppGlyphs.warning : AppGlyphs.bolt,
+                      color: accentColor,
+                    ),
+                  ),
                 ),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTextStyle.subheadline.of(
-                      context,
-                      emphasized: true,
-                    ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTextStyle.subheadline.of(
+                                context,
+                                emphasized: true,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: pillBg,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              pillLabel,
+                              style: AppTextStyle.caption2
+                                  .of(context, emphasized: true)
+                                  .copyWith(color: pillFg),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        sublineParts.isNotEmpty
+                            ? sublineParts.join(' · ')
+                            : user.displayName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTextStyle.footnote.of(context).copyWith(
+                          color: isAlert ? cs.error : cs.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 2),
-                  Text(
-                    parts.isNotEmpty ? parts.join(' · ') : user.displayName,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTextStyle.footnote.of(context).copyWith(
-                      color: (isExpired || isExpiringSoon)
-                          ? cs.error
-                          : cs.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
+                ),
+                const SizedBox(width: 8),
+                if (isAlert)
+                  FilledButton(onPressed: onRenew, child: Text(actionLabel))
+                else
+                  OutlinedButton(onPressed: onRenew, child: Text(actionLabel)),
+              ],
             ),
-            const SizedBox(width: 8),
-            if (isExpired || isExpiringSoon)
-              FilledButton(onPressed: onRenew, child: Text(actionLabel))
-            else
-              OutlinedButton(onPressed: onRenew, child: Text(actionLabel)),
+            if (trafficStats != null) ...[
+              const SizedBox(height: 12),
+              LuckyTrafficBar(stats: trafficStats),
+            ],
+            if (sub != null &&
+                (sub.daysLeft != null ||
+                    isExpired ||
+                    sub.devicesUsed != null ||
+                    sub.devicesLimit != null)) ...[
+              const SizedBox(height: 10),
+              LuckyMiniMetersRow(
+                daysLeft: sub.daysLeft,
+                isExpired: isExpired,
+                devicesUsed: sub.devicesUsed,
+                devicesLimit: sub.devicesLimit,
+              ),
+            ],
           ],
         ),
       ),

@@ -246,6 +246,37 @@ class _AccessViewState extends ConsumerState<AccessView>
         );
   }
 
+  void _excludeRussianApps() {
+    final packages = ref.read(packagesProvider);
+    if (packages.isEmpty) {
+      return;
+    }
+    final ruPackages = [
+      for (final item in packages)
+        if (isRussianPackage(item.packageName)) item.packageName,
+    ];
+    if (ruPackages.isEmpty) {
+      dialogs.showNotifier(
+        'Российские приложения из списка не найдены',
+        level: MessageLevel.info,
+      );
+      return;
+    }
+    ref.read(accessControlStateProvider.notifier).update((state) {
+      final merged = {...state.rejectList, ...ruPackages}.toList()..sort();
+      return state.copyWith(
+        enable: true,
+        mode: AccessControlMode.rejectSelected,
+        rejectList: merged,
+      );
+    });
+    _pinList();
+    dialogs.showNotifier(
+      'Исключено приложений РФ: ${ruPackages.length}. Нажмите ✓ чтобы сохранить',
+      level: MessageLevel.success,
+    );
+  }
+
   List<CommonPopupMenuItem> _buildMenuItems(
     BuildContext context, {
     required bool enable,
@@ -321,7 +352,7 @@ class _AccessViewState extends ConsumerState<AccessView>
             child: ListView.builder(
               controller: _controller,
               padding: EdgeInsets.only(
-                top: context.contentTopPadding,
+                top: isSearching ? context.contentTopPadding : 4,
                 bottom: context.bottomInset,
               ),
               scrollCacheExtent: arrivalScrollCacheExtent(routeSettled),
@@ -432,15 +463,85 @@ class _AccessViewState extends ConsumerState<AccessView>
                     selectedCount: valueList.length,
                     onEnable: () => _handleEnable(true),
                   ),
-                  body: DisabledMask(
-                    status: !accessControl.enable,
-                    child: _buildContent(
-                      packages: viewPackages,
-                      selected: valueList.toSet(),
-                      isSearching: query.isNotEmpty,
-                    ),
+                  body: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (!query.isNotEmpty && packages.isNotEmpty)
+                        _RuBypassPresetCard(
+                          onPressed: _excludeRussianApps,
+                        ),
+                      Expanded(
+                        child: DisabledMask(
+                          status: !accessControl.enable,
+                          child: _buildContent(
+                            packages: viewPackages,
+                            selected: valueList.toSet(),
+                            isSearching: query.isNotEmpty,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
+        ),
+      ),
+    );
+  }
+}
+
+class _RuBypassPresetCard extends StatelessWidget {
+  const _RuBypassPresetCard({required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = context.colorScheme;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        16,
+        context.contentTopPadding + 4,
+        16,
+        8,
+      ),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+        decoration: BoxDecoration(
+          color: cs.primaryContainer.withValues(alpha: 0.28),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: cs.primary.withValues(alpha: 0.45)),
+        ),
+        child: Row(
+          children: [
+            GlyphIcon(AppGlyphs.sparkle, color: cs.primary),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Банки, Госуслуги и MAX без VPN',
+                    style: AppTextStyle.subheadline.of(
+                      context,
+                      emphasized: true,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Исключить российские приложения из VPN-интерфейса в 1 тап',
+                    style: AppTextStyle.caption1
+                        .of(context)
+                        .copyWith(color: cs.onSurfaceVariant),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 10),
+            FilledButton(
+              onPressed: onPressed,
+              child: const Text('Выбрать'),
+            ),
+          ],
         ),
       ),
     );

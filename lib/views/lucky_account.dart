@@ -12,6 +12,7 @@ import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/ui/ui.dart';
 import 'package:fl_clash/views/lucky_news.dart';
 import 'package:fl_clash/views/lucky_store.dart';
+import 'package:fl_clash/widgets/lucky_meters.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -1055,6 +1056,56 @@ class _LuckyAccountViewState extends ConsumerState<LuckyAccountView> {
                             ),
                           ),
                         ],
+                      ),
+                      Builder(
+                        builder: (context) {
+                          final profileInfo = ref.watch(
+                            currentProfileProvider.select(
+                              (p) => p?.subscriptionInfo,
+                            ),
+                          );
+                          final traffic = LuckyTrafficStats.resolve(
+                            subscription: sub,
+                            subscriptionInfo: _subscriptions.length == 1
+                                ? profileInfo
+                                : null,
+                          );
+                          final statusLower = (sub.status ?? '').toLowerCase();
+                          final expired =
+                              statusLower == 'expired' ||
+                              statusLower == 'disabled' ||
+                              (sub.daysLeft != null && sub.daysLeft! <= 0);
+                          final devUsed =
+                              sub.devicesUsed ?? _devicesBySub[sub.id]?.length;
+                          if (traffic == null &&
+                              sub.daysLeft == null &&
+                              !expired &&
+                              devUsed == null &&
+                              sub.devicesLimit == null) {
+                            return const SizedBox.shrink();
+                          }
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              if (traffic != null) ...[
+                                const SizedBox(height: 12),
+                                LuckyTrafficBar(stats: traffic),
+                              ],
+                              if (sub.daysLeft != null ||
+                                  expired ||
+                                  devUsed != null ||
+                                  sub.devicesLimit != null) ...[
+                                const SizedBox(height: 10),
+                                LuckyMiniMetersRow(
+                                  daysLeft: sub.daysLeft,
+                                  isExpired: expired,
+                                  devicesUsed: devUsed,
+                                  devicesLimit: sub.devicesLimit,
+                                ),
+                              ],
+                            ],
+                          );
+                        },
                       ),
                       const SizedBox(height: 12),
                       Row(
