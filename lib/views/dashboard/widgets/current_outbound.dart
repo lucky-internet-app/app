@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:collection/collection.dart';
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/common/service_probe.dart';
+import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/features/features.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/ip_quality.dart';
@@ -129,26 +130,35 @@ class _CurrentOutboundCardState extends ConsumerState<CurrentOutboundCard>
     final quality = qualityState?.value;
     final qualityLoading =
         qualityState != null && quality == null && qualityState.isLoading;
-    final serverGroup = ref
-        .watch(currentGroupsStateProvider)
-        .value
-        .panelServerGroup(
-          ref.watch(
-            currentProfileProvider.select(
-              (state) => state?.headers.serverGroup,
-            ),
-          ),
-        );
-    final picked = serverGroup == null
+    final visibleGroups = ref.watch(currentGroupsStateProvider).value;
+    final serverGroup = visibleGroups.panelServerGroup(
+      ref.watch(
+        currentProfileProvider.select(
+          (state) => state?.headers.serverGroup,
+        ),
+      ),
+    );
+    final activeGroup =
+        serverGroup ??
+        visibleGroups.firstWhereOrNull((g) => g.type == GroupType.Selector);
+    final picked = activeGroup == null
         ? null
-        : ref.watch(selectedProxyNameProvider(serverGroup.name));
-    final server = serverGroup == null || picked == null || picked.isEmpty
+        : ref.watch(selectedProxyNameProvider(activeGroup.name));
+    final activeDelay = activeGroup == null
+        ? null
+        : ref.watch(
+            delayProvider(
+              proxyName: activeGroup.name,
+              testUrl: activeGroup.testUrl,
+            ),
+          );
+    final server = activeGroup == null || picked == null || picked.isEmpty
         ? null
         : (
-            group: serverGroup.name,
+            group: activeGroup.name,
             name: picked,
             flag: serverFlagCode(
-              serverGroup,
+              activeGroup,
               picked,
               ref.watch(realSelectedProxyStateProvider(picked)),
             ),
@@ -237,6 +247,7 @@ class _CurrentOutboundCardState extends ConsumerState<CurrentOutboundCard>
                             child: _ExitRow(
                               info: ipInfo,
                               server: server,
+                              delayMs: activeDelay,
                               failed: failed,
                               checking:
                                   phase == ProbePhase.probing || qualityLoading,
@@ -254,6 +265,7 @@ class _CurrentOutboundCardState extends ConsumerState<CurrentOutboundCard>
                         _ExitRow(
                           info: ipInfo,
                           server: server,
+                          delayMs: activeDelay,
                           failed: failed,
                           checking:
                               phase == ProbePhase.probing || qualityLoading,
@@ -355,6 +367,7 @@ class _ExitRow extends StatelessWidget {
   const _ExitRow({
     required this.info,
     required this.server,
+    required this.delayMs,
     required this.failed,
     required this.checking,
     required this.onRefresh,
@@ -366,6 +379,7 @@ class _ExitRow extends StatelessWidget {
 
   final IpInfo? info;
   final _PanelServer? server;
+  final int? delayMs;
   final bool failed;
   final bool checking;
   final VoidCallback? onRefresh;
@@ -421,6 +435,35 @@ class _ExitRow extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: DashboardText.label(context),
+                )
+              else if (server != null || (delayMs != null && delayMs! > 0))
+                Padding(
+                  padding: const EdgeInsets.only(top: 3),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (!hideIp && server != null)
+                        Flexible(
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(6),
+                            onTap: () => showProxiesSheet(
+                              context,
+                              groupName: server.group,
+                            ),
+                            child: EmojiText(
+                              server.name.withoutLeadingFlag,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: DashboardText.label(context),
+                            ),
+                          ),
+                        ),
+                      if (delayMs != null && delayMs! > 0) ...[
+                        if (!hideIp && server != null) const SizedBox(width: 6),
+                        _PingPill(delayMs: delayMs!),
+                      ],
+                    ],
+                  ),
                 ),
             ],
           ),
@@ -692,8 +735,37 @@ class _StartToggle extends ConsumerStatefulWidget {
   ConsumerState<_StartToggle> createState() => _StartToggleState();
 }
 
+class _PingPill extends StatelessWidget {
+  const _PingPill({required this.delayMs});
+
+  final int delayMs;
+
+  @override
+  Widget build(BuildContext context) {
+    final Color color = delayMs < 120
+        ? const Color(0xFF34D399)
+        : delayMs < 250
+        ? const Color(0xFFFBBF24)
+        : const Color(0xFFF87171);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.16),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Text(
+        '$delayMs мс',
+        maxLines: 1,
+        style: AppTextStyle.caption2
+            .of(context, emphasized: true)
+            .copyWith(color: color),
+      ),
+    );
+  }
+}
+
 class _StartToggleState extends ConsumerState<_StartToggle>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   late final AnimationController _controller = AnimationController(
     vsync: this,
     duration: _morphDuration,
@@ -704,19 +776,37 @@ class _StartToggleState extends ConsumerState<_StartToggle>
     curve: Curves.easeOutBack,
     reverseCurve: Curves.easeInCubic,
   );
+  late final AnimationController _pulse = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 2200),
+  );
   var _hovered = false;
-  var _pressed = false;
   var _focused = false;
 
-  /// The M3 state layer, painted inside the shape: the card's decoration
-  /// covers the button, so ink on the card's Material would never show.
-  double get _overlay => !widget.enabled
-      ? 0
-      : _focused
-      ? 0.1
-      : _hovered
-      ? 0.08
-      : 0;
+  @override
+  void initState() {
+    super.initState();
+    if (widget.running && !widget.suspended) {
+      _pulse.repeat();
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncPulse();
+  }
+
+  void _syncPulse() {
+    final active =
+        widget.running && !widget.suspended && !context.disableAnimations;
+    if (active) {
+      if (!_pulse.isAnimating) _pulse.repeat();
+    } else {
+      _pulse.stop();
+      _pulse.value = 0;
+    }
+  }
 
   @override
   void didUpdateWidget(_StartToggle oldWidget) {
@@ -724,10 +814,15 @@ class _StartToggleState extends ConsumerState<_StartToggle>
     if (oldWidget.running != widget.running) {
       widget.running ? _controller.forward() : _controller.reverse();
     }
+    if (oldWidget.running != widget.running ||
+        oldWidget.suspended != widget.suspended) {
+      _syncPulse();
+    }
   }
 
   @override
   void dispose() {
+    _pulse.dispose();
     _progress.dispose();
     _controller.dispose();
     super.dispose();
@@ -741,19 +836,22 @@ class _StartToggleState extends ConsumerState<_StartToggle>
   Widget build(BuildContext context) {
     final colorScheme = context.colorScheme;
     final appLocalizations = context.appLocalizations;
-    final glass = LiquidGlassScope.of(context);
     final size = widget.size;
     final enabled = widget.enabled;
-    final fill = enabled
-        ? colorScheme.primary
-        : DashboardColors.of(context).tone2;
-    final ink = enabled ? colorScheme.onPrimary : colorScheme.onSurfaceVariant;
+    final running = widget.running && !widget.suspended;
     final tooltip = widget.suspended
         ? appLocalizations.suspended
         : widget.running
         ? appLocalizations.stop
         : appLocalizations.start;
-    final stateDuration = context.motionDuration(_stateDuration);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final offBg = isDark
+        ? const Color(0xFF1C242C)
+        : colorScheme.surfaceContainerHighest;
+    final offBorder = isDark
+        ? Colors.white.withValues(alpha: _hovered ? 0.24 : 0.14)
+        : colorScheme.outlineVariant;
+
     return Tooltip(
       message: tooltip,
       child: Semantics(
@@ -767,71 +865,103 @@ class _StartToggleState extends ConsumerState<_StartToggle>
             mouseCursor: clickableCursor,
             onTap: enabled ? _toggle : null,
             onHover: (value) => setState(() => _hovered = value),
-            onHighlightChanged: (value) => setState(() => _pressed = value),
             onFocusChange: (value) => setState(() => _focused = value),
             overlayColor: const WidgetStatePropertyAll(Colors.transparent),
             splashFactory: NoSplash.splashFactory,
             child: ElasticPress(
               enabled: enabled,
-              child: TweenAnimationBuilder<double>(
-                tween: Tween(end: _overlay),
-                duration: stateDuration,
-                builder: (_, overlay, child) => AnimatedBuilder(
-                  animation: _progress,
-                  builder: (_, child) {
-                    final progress = _progress.value;
-                    final color = Color.alphaBlend(
-                      ink.withValues(alpha: overlay),
-                      fill,
-                    );
-                    return CustomPaint(
-                      painter: _MorphPainter(
-                        progress: progress,
-                        color: glass ? null : color,
-                        shadow: enabled
-                            ? colorScheme.primary.withValues(alpha: 0.3)
-                            : Colors.transparent,
-                        ring: _focused
-                            ? focusRingSide(colorScheme, standsOff: true)
-                            : null,
-                      ),
-                      child: glass
-                          ? LiquidGlass(
-                              style: LiquidGlassStyle.tinted(
-                                colorScheme,
-                                color,
+              child: SizedBox.square(
+                dimension: size,
+                child: AnimatedBuilder(
+                  animation: Listenable.merge([_progress, _pulse]),
+                  builder: (_, _) {
+                    final awake = widget.suspended
+                        ? 0.0
+                        : _progress.value.clamp(0.0, 1.0);
+                    final pulseVal = _pulse.value;
+                    final ringScale = 0.96 + pulseVal * 0.26;
+                    final ringOpacity = running
+                        ? (1.0 - pulseVal).clamp(0.0, 1.0) * 0.55
+                        : 0.0;
+                    return Stack(
+                      alignment: Alignment.center,
+                      clipBehavior: Clip.none,
+                      children: [
+                        if (ringOpacity > 0.01)
+                          Transform.scale(
+                            scale: ringScale,
+                            child: Container(
+                              width: size,
+                              height: size,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: const Color(
+                                    0xFF22D3EE,
+                                  ).withValues(alpha: ringOpacity),
+                                  width: 2,
+                                ),
                               ),
-                              clipper: _MorphClipper(progress),
-                              pressed: _pressed,
-                              child: child,
-                            )
-                          : child,
-                    );
-                  },
-                  child: child,
-                ),
-                child: SizedBox.square(
-                  dimension: size,
-                  child: Center(
-                    child: widget.suspended
-                        ? GlyphIcon(
-                            AppGlyphs.wifiOff,
-                            size: size * 0.34,
-                            color: ink,
-                            fill: 1,
-                          )
-                        : TweenAnimationBuilder<double>(
-                            tween: Tween(end: widget.running ? 1 : 0),
-                            duration: _morphDuration,
-                            curve: Curves.easeOutBack,
-                            builder: (_, progress, _) => GlyphIcon(
-                              AppGlyphs.playPause(progress),
-                              size: size * 0.34,
-                              color: ink,
-                              fill: 1,
                             ),
                           ),
-                  ),
+                        AnimatedContainer(
+                          duration: const Duration(milliseconds: 280),
+                          width: size,
+                          height: size,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: running ? null : offBg,
+                            gradient: running
+                                ? const RadialGradient(
+                                    center: Alignment(-0.35, -0.45),
+                                    radius: 1.05,
+                                    colors: [
+                                      Color(0xFF1A4346),
+                                      Color(0xFF143528),
+                                      Color(0xFF11201B),
+                                    ],
+                                  )
+                                : null,
+                            border: Border.all(
+                              color: _focused
+                                  ? colorScheme.primary
+                                  : running
+                                  ? const Color(0xFF22D3EE)
+                                  : offBorder,
+                              width: running || _focused ? 2.2 : 1.5,
+                            ),
+                            boxShadow: [
+                              if (running)
+                                BoxShadow(
+                                  color: const Color(
+                                    0xFF18B86A,
+                                  ).withValues(alpha: 0.42),
+                                  blurRadius: 22,
+                                  spreadRadius: 1,
+                                  offset: const Offset(0, 5),
+                                ),
+                            ],
+                          ),
+                          child: Center(
+                            child: widget.suspended
+                                ? GlyphIcon(
+                                    AppGlyphs.wifiOff,
+                                    size: size * 0.34,
+                                    color: colorScheme.onSurfaceVariant,
+                                    fill: 1,
+                                  )
+                                : CustomPaint(
+                                    size: Size.square(size * 0.64),
+                                    painter: _LuckyRobotPainter(
+                                      awake: awake,
+                                      enabled: enabled,
+                                    ),
+                                  ),
+                          ),
+                        ),
+                      ],
+                    );
+                  },
                 ),
               ),
             ),
@@ -840,6 +970,143 @@ class _StartToggleState extends ConsumerState<_StartToggle>
       ),
     );
   }
+}
+
+class _LuckyRobotPainter extends CustomPainter {
+  const _LuckyRobotPainter({required this.awake, required this.enabled});
+
+  final double awake;
+  final bool enabled;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final s = size.width / 64.0;
+    canvas.save();
+    canvas.scale(s, s);
+
+    final muted = enabled ? const Color(0xFF64748B) : const Color(0xFF475569);
+    final cloverColor = Color.lerp(muted, const Color(0xFF65D91E), awake)!;
+    final antTipColor = Color.lerp(muted, const Color(0xFF22D3EE), awake)!;
+    final shellColor = Color.lerp(
+      const Color(0xFFCBD5E1),
+      const Color(0xFFF1F5F9),
+      awake,
+    )!;
+    final earColor = Color.lerp(
+      const Color(0xFF64748B),
+      const Color(0xFF38BDF8),
+      awake,
+    )!;
+
+    // 4-leaf clover on top of head
+    final cloverPaint = Paint()..color = cloverColor;
+    canvas.drawCircle(const Offset(28, 10.5), 4.6, cloverPaint);
+    canvas.drawCircle(const Offset(36, 10.5), 4.6, cloverPaint);
+    canvas.drawCircle(const Offset(28, 17), 4.1, cloverPaint);
+    canvas.drawCircle(const Offset(36, 17), 4.1, cloverPaint);
+
+    // Side antenna
+    final antLine = Paint()
+      ..color = const Color(0xFFCBD5E1)
+      ..strokeWidth = 2.6
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(const Offset(47.5, 21), const Offset(52.5, 11.5), antLine);
+    canvas.drawCircle(
+      const Offset(53.2, 10.5),
+      3.0,
+      Paint()..color = antTipColor,
+    );
+
+    // Side ears
+    final earPaint = Paint()..color = earColor;
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        const Rect.fromLTWH(5.5, 29, 5.5, 13),
+        const Radius.circular(2.7),
+      ),
+      earPaint,
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        const Rect.fromLTWH(53, 29, 5.5, 13),
+        const Radius.circular(2.7),
+      ),
+      earPaint,
+    );
+
+    // Robot head shell
+    final headRect = RRect.fromRectAndRadius(
+      const Rect.fromLTWH(10.5, 19, 43, 33.5),
+      const Radius.circular(15.5),
+    );
+    canvas.drawRRect(headRect, Paint()..color = shellColor);
+    canvas.drawRRect(
+      headRect,
+      Paint()
+        ..color = const Color(0xFF94A3B8).withValues(alpha: 0.6)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.4,
+    );
+
+    // Dark face visor
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        const Rect.fromLTWH(15.5, 24, 33, 23.5),
+        const Radius.circular(10.5),
+      ),
+      Paint()..color = const Color(0xFF0A1015),
+    );
+
+    // Eyes + smile (morphs smoothly from sleeping lines to happy lime arcs)
+    final eyeColor = Color.lerp(muted, const Color(0xFFA3E635), awake)!;
+    final eyePaint = Paint()
+      ..color = eyeColor
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.9
+      ..strokeCap = StrokeCap.round;
+
+    final archLift = 5.4 * awake;
+    final leftEye = Path()
+      ..moveTo(20.5, 35.5)
+      ..quadraticBezierTo(24.8, 35.5 - archLift, 29.0, 35.5);
+    final rightEye = Path()
+      ..moveTo(35.0, 35.5)
+      ..quadraticBezierTo(39.2, 35.5 - archLift, 43.5, 35.5);
+
+    if (awake > 0.2) {
+      final glowPaint = Paint()
+        ..color = const Color(0xFFA3E635).withValues(alpha: 0.35 * awake)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 5.5
+        ..strokeCap = StrokeCap.round
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.5);
+      canvas.drawPath(leftEye, glowPaint);
+      canvas.drawPath(rightEye, glowPaint);
+    }
+
+    canvas.drawPath(leftEye, eyePaint);
+    canvas.drawPath(rightEye, eyePaint);
+
+    // Smile
+    final smileDip = 3.6 * awake;
+    final smile = Path()
+      ..moveTo(27.5, 40.5)
+      ..quadraticBezierTo(32.0, 40.5 + smileDip, 36.5, 40.5);
+    canvas.drawPath(
+      smile,
+      Paint()
+        ..color = eyeColor
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.3
+        ..strokeCap = StrokeCap.round,
+    );
+
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_LuckyRobotPainter oldDelegate) =>
+      oldDelegate.awake != awake || oldDelegate.enabled != enabled;
 }
 
 /// Fills the morph, or with no [color] leaves its inside to glass and casts

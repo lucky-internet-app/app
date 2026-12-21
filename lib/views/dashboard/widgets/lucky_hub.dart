@@ -221,6 +221,7 @@ class _LuckyDashboardHubState extends ConsumerState<LuckyDashboardHub> {
                       BaseNavigator.push(context, const LuckyAccountView()),
                     ),
                   ),
+                const _QuickAdBlockRow(),
                 ValueListenableBuilder<LuckyAppBonus?>(
                   valueListenable: LuckyApiClient.instance.appBonusNotifier,
                   builder: (context, bonus, _) {
@@ -936,6 +937,113 @@ class _PinnedContestBanner extends StatelessWidget {
               onPressed: onDismiss,
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _QuickAdBlockRow extends ConsumerWidget {
+  const _QuickAdBlockRow();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final groups = ref.watch(currentGroupsStateProvider).value;
+    Group? adGroup;
+    for (final g in groups) {
+      if (g.type != GroupType.Selector) continue;
+      final lower = g.name.toLowerCase();
+      if (lower.contains('реклам') || lower.contains('adblock')) {
+        final names = {for (final p in g.all) p.name.toUpperCase()};
+        if (names.contains('REJECT') && names.contains('DIRECT')) {
+          adGroup = g;
+          break;
+        }
+      }
+    }
+    if (adGroup == null) return const SizedBox.shrink();
+
+    final groupName = adGroup.name;
+    final picked = ref.watch(selectedProxyNameProvider(groupName));
+    final current = (picked != null && picked.isNotEmpty)
+        ? picked
+        : (adGroup.now ?? '');
+    final isBlocking = current.toUpperCase() == 'REJECT';
+    final cs = context.colorScheme;
+    const brandGreen = Color(0xFF18B86A);
+
+    void toggle() {
+      final target = isBlocking ? 'DIRECT' : 'REJECT';
+      ref
+          .read(proxiesActionProvider.notifier)
+          .changeProxyDebounce(groupName, target);
+      context.showNotifier(
+        isBlocking
+            ? 'Блокировка рекламы выключена'
+            : 'Блокировка рекламы включена',
+        level: MessageLevel.info,
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: toggle,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 220),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          decoration: BoxDecoration(
+            color: isBlocking
+                ? brandGreen.withValues(alpha: 0.12)
+                : cs.surfaceContainerHigh,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: isBlocking
+                  ? brandGreen.withValues(alpha: 0.42)
+                  : cs.outlineVariant.withValues(alpha: 0.35),
+            ),
+          ),
+          child: Row(
+            children: [
+              Text(
+                '🚫',
+                style: AppTextStyle.headline.of(context),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Блокировка рекламы',
+                      style: AppTextStyle.subheadline.of(
+                        context,
+                        emphasized: true,
+                      ),
+                    ),
+                    Text(
+                      isBlocking
+                          ? 'Включена · режет баннеры и трекеры'
+                          : 'Выключена · нажмите, чтобы включить',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTextStyle.caption1.of(context).copyWith(
+                        color: isBlocking
+                            ? const Color(0xFF34D399)
+                            : cs.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Switch(
+                value: isBlocking,
+                onChanged: (_) => toggle(),
+              ),
+            ],
+          ),
         ),
       ),
     );
