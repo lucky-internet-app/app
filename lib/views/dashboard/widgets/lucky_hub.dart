@@ -7,6 +7,8 @@ import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/services/lucky_api.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/ui/ui.dart';
+import 'package:fl_clash/views/dashboard/layout.dart';
+import 'package:fl_clash/views/dashboard/style.dart';
 import 'package:fl_clash/views/lucky_account.dart';
 import 'package:fl_clash/views/lucky_device_limit.dart';
 import 'package:fl_clash/views/lucky_news.dart';
@@ -18,6 +20,8 @@ import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'card.dart';
 
 const _lastUpdateCheckKey = 'lucky_last_update_check_ms';
 const _updateCheckIntervalMs = 24 * 60 * 60 * 1000;
@@ -595,7 +599,7 @@ class _SubscriptionStatusCard extends StatelessWidget {
     final title = sub != null ? sub.title : 'Нет активной подписки';
     final sublineParts = <String>[];
     if (user.balance != null && user.balance!.isNotEmpty) {
-      sublineParts.add('Баланс: ${user.balance}');
+      sublineParts.add('Баланс: ${_formatCompactBalance(user.balance!)}');
     }
     final expiryText = formatLuckyExpiryShort(
       sub?.expiresAt,
@@ -612,72 +616,55 @@ class _SubscriptionStatusCard extends StatelessWidget {
       subscriptionInfo: subscriptionInfo,
     );
     final isAlert = isExpired || isExpiringSoon;
-    final brandGreen = const Color(0xFF18B86A);
+    final hasAutorenew =
+        sub != null && (sub.autorenewEnabled || sub.hasExternalActiveRenewal);
+    final density = DashboardDensityScope.of(context);
+    final cardRadius = dashboardCardRadius(density);
+    final surfaceCard = DashboardColors.of(context).card;
+    final greenFg = luckySemanticGreen(context);
     final accentColor = isAlert
         ? cs.error
-        : isVpnRunning
-        ? brandGreen
+        : hasAutorenew
+        ? greenFg
         : cs.primary;
     final pillLabel = isExpired
         ? 'Истекла'
         : isExpiringSoon
         ? 'Истекает'
-        : isVpnRunning
-        ? 'Подключён'
+        : hasAutorenew
+        ? 'Автопродление'
         : 'Активна';
     final pillBg = isAlert
-        ? cs.error.withValues(alpha: 0.18)
-        : isVpnRunning
-        ? brandGreen.withValues(alpha: 0.20)
-        : cs.onSurface.withValues(alpha: 0.08);
+        ? cs.error.withValues(alpha: 0.14)
+        : hasAutorenew
+        ? greenFg.withValues(alpha: 0.13)
+        : cs.onSurface.withValues(alpha: 0.07);
     final pillFg = isAlert
         ? cs.error
-        : isVpnRunning
-        ? const Color(0xFF34D399)
+        : hasAutorenew
+        ? greenFg
         : cs.onSurfaceVariant;
     final actionLabel = sub == null ? 'Купить' : 'Продлить';
 
     return InkWell(
-      borderRadius: BorderRadius.circular(20),
+      borderRadius: BorderRadius.circular(cardRadius),
       onTap: onOpenAccount,
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 280),
+        duration: const Duration(milliseconds: 220),
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
-          color: cs.surfaceContainerHigh,
-          gradient: (!isAlert && isVpnRunning)
-              ? LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [
-                    brandGreen.withValues(alpha: 0.13),
-                    cs.surfaceContainerHigh,
-                  ],
-                  stops: const [0.0, 0.6],
+          color: isAlert
+              ? Color.alphaBlend(
+                  cs.error.withValues(alpha: 0.07),
+                  surfaceCard,
                 )
-              : null,
-          borderRadius: BorderRadius.circular(20),
+              : surfaceCard,
+          borderRadius: BorderRadius.circular(cardRadius),
           border: Border.all(
             color: isAlert
-                ? cs.error.withValues(alpha: 0.55)
-                : isVpnRunning
-                ? brandGreen.withValues(alpha: 0.45)
-                : cs.outlineVariant.withValues(alpha: 0.4),
+                ? cs.error.withValues(alpha: 0.45)
+                : cs.outlineVariant.withValues(alpha: 0.30),
           ),
-          boxShadow: [
-            if (isAlert)
-              BoxShadow(
-                color: cs.error.withValues(alpha: 0.16),
-                blurRadius: 18,
-                offset: const Offset(0, 6),
-              )
-            else if (isVpnRunning)
-              BoxShadow(
-                color: brandGreen.withValues(alpha: 0.18),
-                blurRadius: 20,
-                offset: const Offset(0, 6),
-              ),
-          ],
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -882,6 +869,25 @@ class _SubscriptionStatusCard extends StatelessWidget {
       ),
     );
   }
+  static String _formatCompactBalance(String raw) {
+    final trimmed = raw.trim();
+    final match = RegExp(r'^(-?\d+)(?:[.,](\d{1,2}))?(.*)$').firstMatch(trimmed);
+    if (match == null) return trimmed;
+    final whole = match.group(1)!;
+    final frac = match.group(2);
+    final tail = match.group(3) ?? '';
+    final neg = whole.startsWith('-');
+    final digits = neg ? whole.substring(1) : whole;
+    final buf = StringBuffer();
+    for (var i = 0; i < digits.length; i++) {
+      if (i > 0 && (digits.length - i) % 3 == 0) {
+        buf.write('\u00A0');
+      }
+      buf.write(digits[i]);
+    }
+    final hasFrac = frac != null && frac != '00' && frac != '0';
+    return '${neg ? '-' : ''}$buf${hasFrac ? '.$frac' : ''}$tail';
+  }
 }
 
 class _DeviceLimitBanner extends StatelessWidget {
@@ -896,18 +902,19 @@ class _DeviceLimitBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = context.colorScheme;
+    final amber = luckySemanticAmber(context);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
-        color: const Color(0xFFF59E0B).withValues(alpha: 0.14),
+        color: amber.withValues(alpha: 0.13),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
-          color: const Color(0xFFF59E0B).withValues(alpha: 0.55),
+          color: amber.withValues(alpha: 0.45),
         ),
       ),
       child: Row(
         children: [
-          const GlyphIcon(AppGlyphs.warning, color: Color(0xFFF59E0B)),
+          GlyphIcon(AppGlyphs.warning, color: amber),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
@@ -1312,7 +1319,7 @@ class _QuickControlsSectionState extends ConsumerState<_QuickControlsSection> {
                       overflow: TextOverflow.ellipsis,
                       style: AppTextStyle.caption2.of(context).copyWith(
                         color: isBlocking
-                            ? const Color(0xFF34D399)
+                            ? luckySemanticGreen(context)
                             : cs.onSurfaceVariant,
                       ),
                     ),

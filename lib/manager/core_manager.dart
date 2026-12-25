@@ -11,6 +11,7 @@ import 'package:fl_clash/providers/core.dart';
 import 'package:fl_clash/providers/database.dart';
 import 'package:fl_clash/providers/route_state.dart';
 import 'package:fl_clash/providers/state.dart';
+import 'package:fl_clash/services/lucky_privacy.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -118,16 +119,24 @@ class _CoreContainerState extends ConsumerState<CoreManager>
 
   @override
   void onLog(Log log) {
-    ref.read(logsProvider.notifier).add(log);
-    if (log.logLevel == LogLevel.error) {
+    final profiles = ref.read(profilesProvider);
+    final sanitizedPayload = LuckyPrivacy.instance.sanitizeLogMessage(
+      log.payload,
+      profiles,
+    );
+    final safeLog = sanitizedPayload == log.payload
+        ? log
+        : log.copyWith(payload: sanitizedPayload);
+    ref.read(logsProvider.notifier).add(safeLog);
+    if (safeLog.logLevel == LogLevel.error) {
       throttler.call(
         FunctionTag.coreErrorNotifier,
-        () => dialogs.showNotifier(log.payload, level: MessageLevel.error),
+        () => dialogs.showNotifier(safeLog.payload, level: MessageLevel.error),
         duration: const Duration(seconds: 3),
         fire: true,
       );
     }
-    super.onLog(log);
+    super.onLog(safeLog);
   }
 
   @override
@@ -150,30 +159,17 @@ class _CoreContainerState extends ConsumerState<CoreManager>
     super.onTunFailed();
   }
 
-  final Set<String> _hiddenProxyHosts = {};
-
-  static String _normalizeHost(String rawHost) {
-    return rawHost.trim().toLowerCase().replaceAll(RegExp(r'\.+$'), '');
-  }
-
-  bool _isHiddenInternalHost(String rawHost) {
-    final host = _normalizeHost(rawHost);
-    if (host.isEmpty) return false;
-    if (_hiddenProxyHosts.contains(host)) return true;
-    for (final profile in ref.read(profilesProvider)) {
-      final url = profile.url.trim();
-      if (url.isEmpty) continue;
-      final profileHost = Uri.tryParse(url)?.host.toLowerCase();
-      if (profileHost != null && profileHost == host) {
-        return true;
-      }
-    }
-    return false;
-  }
-
   @override
   void onRequest(TrackerInfo trackerInfo) async {
-    if (_isHiddenInternalHost(trackerInfo.metadata.host)) {
+    final profiles = ref.read(profilesProvider);
+    if (LuckyPrivacy.instance.isHiddenHost(
+          trackerInfo.metadata.host,
+          profiles,
+        ) ||
+        LuckyPrivacy.instance.isHiddenHost(
+          trackerInfo.metadata.destinationIP,
+          profiles,
+        )) {
       super.onRequest(trackerInfo);
       return;
     }
@@ -190,18 +186,13 @@ class _CoreContainerState extends ConsumerState<CoreManager>
 
   @override
   void onDns(DnsQuery dnsQuery) {
-    final host = _normalizeHost(dnsQuery.domain);
+    final host = LuckyPrivacy.normalizeHost(dnsQuery.domain);
     if (dnsQuery.initiator == DnsQueryInitiator.proxy) {
-      if (host.isNotEmpty) {
-        if (_hiddenProxyHosts.length >= 500) {
-          _hiddenProxyHosts.clear();
-        }
-        _hiddenProxyHosts.add(host);
-      }
+      LuckyPrivacy.instance.recordProxyHost(host);
       super.onDns(dnsQuery);
       return;
     }
-    if (_isHiddenInternalHost(host)) {
+    if (LuckyPrivacy.instance.isHiddenHost(host, ref.read(profilesProvider))) {
       super.onDns(dnsQuery);
       return;
     }

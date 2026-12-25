@@ -956,11 +956,23 @@ class LuckyApiClient {
       if (status == 401 && allowUnauthorized) {
         return null;
       }
+      final fallbackMsg = switch (e.type) {
+        DioExceptionType.connectionTimeout ||
+        DioExceptionType.sendTimeout ||
+        DioExceptionType.receiveTimeout =>
+          'Превышено время ожидания ответа от сервера',
+        DioExceptionType.connectionError =>
+          'Нет связи с сервером — проверьте подключение к интернету',
+        DioExceptionType.badCertificate =>
+          'Ошибка проверки защищённого соединения',
+        DioExceptionType.cancel => 'Запрос отменён',
+        _ => 'Ошибка сети при обращении к серверу',
+      };
       throw LuckyApiException(
         _extractError(
           e.response?.data,
           status ?? 0,
-          fallback: e.message ?? 'Ошибка сети при обращении к lucky-internet.com',
+          fallback: fallbackMsg,
         ),
         statusCode: status,
       );

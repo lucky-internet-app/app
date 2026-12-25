@@ -8,6 +8,7 @@ import 'package:fl_clash/services/lucky_api.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/ui/ui.dart';
 import 'package:fl_clash/views/lucky_store.dart';
+import 'package:fl_clash/widgets/lucky_meters.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -182,6 +183,7 @@ class _LuckyDeviceLimitViewState extends ConsumerState<LuckyDeviceLimitView> {
   @override
   Widget build(BuildContext context) {
     final cs = context.colorScheme;
+    final amber = luckySemanticAmber(context);
     final sub = widget.subscription;
     final limitText = sub.devicesLimit != null
         ? '${_devices.isNotEmpty ? _devices.length : (sub.devicesUsed ?? sub.devicesLimit)}/${sub.devicesLimit}'
@@ -209,18 +211,18 @@ class _LuckyDeviceLimitViewState extends ConsumerState<LuckyDeviceLimitView> {
                 Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFF59E0B).withValues(alpha: 0.14),
+                    color: amber.withValues(alpha: 0.13),
                     borderRadius: BorderRadius.circular(16),
                     border: Border.all(
-                      color: const Color(0xFFF59E0B).withValues(alpha: 0.45),
+                      color: amber.withValues(alpha: 0.42),
                     ),
                   ),
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const GlyphIcon(
+                      GlyphIcon(
                         AppGlyphs.warning,
-                        color: Color(0xFFF59E0B),
+                        color: amber,
                       ),
                       const SizedBox(width: 10),
                       Expanded(

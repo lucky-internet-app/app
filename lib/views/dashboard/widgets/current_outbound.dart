@@ -742,15 +742,16 @@ class _PingPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = context.colorScheme.brightness == Brightness.dark;
     final Color color = delayMs < 120
-        ? const Color(0xFF34D399)
+        ? (isDark ? const Color(0xFF34D399) : const Color(0xFF047857))
         : delayMs < 250
-        ? const Color(0xFFFBBF24)
-        : const Color(0xFFF87171);
+        ? (isDark ? const Color(0xFFFBBF24) : const Color(0xFFB45309))
+        : (isDark ? const Color(0xFFF87171) : const Color(0xFFDC2626));
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.16),
+        color: color.withValues(alpha: isDark ? 0.16 : 0.12),
         borderRadius: BorderRadius.circular(6),
       ),
       child: Text(

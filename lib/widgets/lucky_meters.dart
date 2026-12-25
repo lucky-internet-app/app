@@ -121,11 +121,37 @@ List<Color> luckyUsageGradientColors(double ratio, {bool unlimited = false}) {
   return const [Color(0xFF18B86A), Color(0xFF22D3EE)];
 }
 
-Color luckyUsageAccentColor(double ratio, {bool unlimited = false}) {
-  if (unlimited) return const Color(0xFF34D399);
-  if (ratio >= 0.90) return const Color(0xFFF87171);
-  if (ratio >= 0.75) return const Color(0xFFFBBF24);
-  return const Color(0xFF34D399);
+Color luckySemanticGreen(BuildContext context) {
+  final isDark = context.colorScheme.brightness == Brightness.dark;
+  return isDark ? const Color(0xFF34D399) : const Color(0xFF047857);
+}
+
+Color luckySemanticAmber(BuildContext context) {
+  final isDark = context.colorScheme.brightness == Brightness.dark;
+  return isDark ? const Color(0xFFFBBF24) : const Color(0xFFB45309);
+}
+
+Color luckySemanticRed(BuildContext context) {
+  final isDark = context.colorScheme.brightness == Brightness.dark;
+  return isDark ? const Color(0xFFF87171) : const Color(0xFFDC2626);
+}
+
+Color luckyUsageAccentColor(
+  double ratio, {
+  bool unlimited = false,
+  Brightness brightness = Brightness.dark,
+}) {
+  final isDark = brightness == Brightness.dark;
+  if (unlimited) {
+    return isDark ? const Color(0xFF34D399) : const Color(0xFF047857);
+  }
+  if (ratio >= 0.90) {
+    return isDark ? const Color(0xFFF87171) : const Color(0xFFDC2626);
+  }
+  if (ratio >= 0.75) {
+    return isDark ? const Color(0xFFFBBF24) : const Color(0xFFB45309);
+  }
+  return isDark ? const Color(0xFF34D399) : const Color(0xFF047857);
 }
 
 class LuckyGradientBar extends StatelessWidget {
@@ -193,6 +219,7 @@ class LuckyTrafficBar extends StatelessWidget {
     final accent = luckyUsageAccentColor(
       stats.ratio,
       unlimited: stats.isUnlimited,
+      brightness: cs.brightness,
     );
     final rightLabel = stats.isUnlimited
         ? (stats.usedBytes > 0
@@ -296,7 +323,7 @@ class LuckyMiniMetersRow extends StatelessWidget {
         ? _MiniMeterTile(
             label: 'Устройства',
             value: devValue,
-            valueColor: devFull ? const Color(0xFFFBBF24) : cs.onSurface,
+            valueColor: devFull ? luckySemanticAmber(context) : cs.onSurface,
             ratio: devRatio,
             colors: devFull
                 ? const [Color(0xFFEAB308), Color(0xFFF97316)]

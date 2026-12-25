@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
+import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/services/lucky_api.dart';
 import 'package:fl_clash/services/lucky_diagnostics.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
@@ -549,9 +550,17 @@ class _LuckySupportThreadViewState
   void initState() {
     super.initState();
     unawaited(_loadThread());
+    ref.listenManual(appVisibleProvider, (prev, next) {
+      if (next && prev == false && mounted) {
+        unawaited(_loadThread(silent: true));
+      }
+    });
     _pollTimer = Timer.periodic(
       const Duration(seconds: 6),
-      (_) => unawaited(_loadThread(silent: true)),
+      (_) {
+        if (!mounted || !ref.read(appVisibleProvider)) return;
+        unawaited(_loadThread(silent: true));
+      },
     );
   }
 

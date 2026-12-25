@@ -107,13 +107,46 @@ class AppTray implements TrayPort {
           isTemplate: _isTemplate(trayState.monochromeTrayIcon),
           size: isMacOS ? 18 : 16,
         ),
-        toolTip: trayState.safeMode
-            ? currentAppLocalizations.safeModeAppTitle(appName)
-            : appName,
+        toolTip: _buildToolTip(trayState: trayState, read: read),
         menu: _buildMenu(trayState: trayState, read: read),
       ),
     );
     await updateTitle(showTrayTitle: trayState.showTrayTitle, traffic: traffic);
+  }
+
+  String _buildToolTip({
+    required TrayState trayState,
+    required ProviderReader read,
+  }) {
+    if (trayState.safeMode) {
+      return currentAppLocalizations.safeModeAppTitle(appName);
+    }
+    if (!trayState.isStart) {
+      return '$appName · Отключён';
+    }
+    if (trayState.suspended) {
+      return '$appName · Приостановлен';
+    }
+    String? activeServer;
+    for (final group in trayState.groups) {
+      if (group.type != GroupType.Selector) continue;
+      final lower = group.name.toLowerCase();
+      if (lower.contains('реклам') || lower.contains('adblock')) continue;
+      final picked = read(selectedProxyNameProvider(group.name));
+      final name = (picked != null && picked.isNotEmpty)
+          ? picked
+          : (group.now ?? '');
+      if (name.isNotEmpty) {
+        activeServer = name;
+        break;
+      }
+    }
+    final raw = activeServer != null
+        ? '$appName · $activeServer'
+        : '$appName · Подключён';
+    // Keep tooltip compact for Windows system tray limits.
+    if (raw.length <= 62) return raw;
+    return '${raw.substring(0, 61)}…';
   }
 
   Future<void> updateTitle({
@@ -203,7 +236,7 @@ class AppTray implements TrayPort {
           ),
       ],
       const TrayMenuSeparator(),
-      if (isMacOS) ..._buildGroupMenu(trayState: trayState, read: read),
+      ..._buildGroupMenu(trayState: trayState, read: read),
       if (trayState.isStart && !trayState.onlyTun) ...[
         TrayMenuCheckbox(
           label: appLocalizations.tun,

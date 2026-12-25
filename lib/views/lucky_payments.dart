@@ -5,6 +5,7 @@ import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/services/lucky_api.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/ui/ui.dart';
+import 'package:fl_clash/widgets/lucky_meters.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -264,7 +265,7 @@ class _LuckyPaymentsViewState extends State<LuckyPaymentsView> {
                             '+${b.amount.format()}',
                             style: AppTextStyle.subheadline
                                 .of(context, emphasized: true)
-                                .copyWith(color: const Color(0xFF10B981)),
+                                .copyWith(color: luckySemanticGreen(context)),
                           ),
                         ),
                     ],
@@ -357,7 +358,7 @@ class _LuckyPaymentsViewState extends State<LuckyPaymentsView> {
                 'Бонус: +${item.bonus!.format()}',
                 style: AppTextStyle.caption1
                     .of(context, emphasized: true)
-                    .copyWith(color: const Color(0xFF10B981)),
+                    .copyWith(color: luckySemanticGreen(context)),
               ),
             ],
             if (item.refunded != null && item.refunded!.minor > 0) ...[
@@ -405,22 +406,24 @@ class _LuckyPaymentsViewState extends State<LuckyPaymentsView> {
     String rawStatus,
     ColorScheme cs,
   ) {
+    final green = luckySemanticGreen(context);
+    final amber = luckySemanticAmber(context);
     final s = rawStatus.toLowerCase();
     return switch (s) {
       'paid' || 'succeeded' || 'completed' || 'fulfilled' => (
         label: 'Оплачен',
-        fg: const Color(0xFF10B981),
-        bg: const Color(0xFF10B981).withValues(alpha: 0.14),
+        fg: green,
+        bg: green.withValues(alpha: 0.14),
       ),
       'pending' || 'waiting' || 'created' => (
         label: 'Ожидает',
-        fg: const Color(0xFFF59E0B),
-        bg: const Color(0xFFF59E0B).withValues(alpha: 0.14),
+        fg: amber,
+        bg: amber.withValues(alpha: 0.14),
       ),
       'review' || 'manual_review' => (
         label: 'Проверка',
-        fg: const Color(0xFFF59E0B),
-        bg: const Color(0xFFF59E0B).withValues(alpha: 0.14),
+        fg: amber,
+        bg: amber.withValues(alpha: 0.14),
       ),
       'refunded' || 'partially_refunded' => (
         label: 'Возврат',

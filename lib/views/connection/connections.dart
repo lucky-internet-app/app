@@ -6,6 +6,7 @@ import 'package:fl_clash/core/method.dart';
 import 'package:fl_clash/features/features.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
+import 'package:fl_clash/services/lucky_privacy.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:material_ui/material_ui.dart';
@@ -108,7 +109,17 @@ class _ConnectionsViewState extends ConsumerState<ConnectionsView>
     if (trackerInfos == null) {
       return;
     }
-    _listController.setTrackerInfos(_speedRanker.rank(trackerInfos, readAt));
+    final profiles = ref.read(profilesProvider);
+    final visible = [
+      for (final item in trackerInfos)
+        if (!LuckyPrivacy.instance.isHiddenHost(item.metadata.host, profiles) &&
+            !LuckyPrivacy.instance.isHiddenHost(
+              item.metadata.destinationIP,
+              profiles,
+            ))
+          item,
+    ];
+    _listController.setTrackerInfos(_speedRanker.rank(visible, readAt));
   }
 
   Future<void> _handleBlockConnection(String id) async {
