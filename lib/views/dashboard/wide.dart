@@ -211,6 +211,13 @@ class _WideDashboardState extends ConsumerState<WideDashboard> {
           );
         }
 
+        final hasProfiles = ref.watch(
+          profilesProvider.select((list) => list.isNotEmpty),
+        );
+        final topRowFirst =
+            hasProfiles &&
+            rows.isNotEmpty &&
+            rows.first.cards.contains(DashboardWidget.currentOutbound);
         return SingleChildScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
           child: Padding(
@@ -218,8 +225,9 @@ class _WideDashboardState extends ConsumerState<WideDashboard> {
             child: Column(
               spacing: gap,
               children: [
+                if (topRowFirst) rowOf(rows.first),
                 const LuckyDashboardHub(),
-                for (final row in rows) rowOf(row),
+                for (final row in topRowFirst ? rows.skip(1) : rows) rowOf(row),
               ],
             ),
           ),

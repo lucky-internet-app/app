@@ -168,6 +168,9 @@ class _WideCards extends ConsumerWidget {
         ref.watch(
           dashboardStateProvider.select((state) => state.dashboardWidgets),
         );
+    final hasProfiles = ref.watch(
+      profilesProvider.select((list) => list.isNotEmpty),
+    );
     final isLuckyProfile = ref.watch(
       currentProfileProvider.select(
         (profile) => profile != null && isLuckyManagedProfileUrl(profile.url),
@@ -214,6 +217,9 @@ class _MobileDashboard extends ConsumerWidget {
         ref.watch(
           dashboardStateProvider.select((state) => state.dashboardWidgets),
         );
+    final hasProfiles = ref.watch(
+      profilesProvider.select((list) => list.isNotEmpty),
+    );
     final isLuckyProfile = ref.watch(
       currentProfileProvider.select(
         (profile) => profile != null && isLuckyManagedProfileUrl(profile.url),
@@ -273,12 +279,20 @@ class _MobileDashboard extends ConsumerWidget {
                         padding: EdgeInsets.only(bottom: 4),
                         child: ProviderHeader(),
                       ),
+                    if (hasProfiles &&
+                        widgets.contains(DashboardWidget.currentOutbound))
+                      RepaintBoundary(
+                        key: cardKeyOf(DashboardWidget.currentOutbound),
+                        child: DashboardWidget.currentOutbound.card,
+                      ),
                     const LuckyDashboardHub(),
                     for (final widget in widgets)
-                      RepaintBoundary(
-                        key: cardKeyOf(widget),
-                        child: widget.card,
-                      ),
+                      if (!(hasProfiles &&
+                          widget == DashboardWidget.currentOutbound))
+                        RepaintBoundary(
+                          key: cardKeyOf(widget),
+                          child: widget.card,
+                        ),
                   ],
                 ),
               ),

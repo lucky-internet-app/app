@@ -1277,7 +1277,7 @@ class _QuickControlsSectionState extends ConsumerState<_QuickControlsSection> {
         onTap: toggleAd,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 220),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
           decoration: BoxDecoration(
             color: isBlocking
                 ? brandGreen.withValues(alpha: 0.12)
@@ -1292,13 +1292,13 @@ class _QuickControlsSectionState extends ConsumerState<_QuickControlsSection> {
           child: Row(
             children: [
               Text('🚫', style: AppTextStyle.subheadline.of(context)),
-              const SizedBox(width: 8),
+              const SizedBox(width: 6),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Блок рекламы',
+                      'Реклама',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: AppTextStyle.footnote.of(
@@ -1307,7 +1307,7 @@ class _QuickControlsSectionState extends ConsumerState<_QuickControlsSection> {
                       ),
                     ),
                     Text(
-                      isBlocking ? 'Включена' : 'Выключена',
+                      isBlocking ? 'Блокируется' : 'Выкл.',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: AppTextStyle.caption2.of(context).copyWith(
@@ -1319,7 +1319,11 @@ class _QuickControlsSectionState extends ConsumerState<_QuickControlsSection> {
                   ],
                 ),
               ),
-              Switch(value: isBlocking, onChanged: (_) => toggleAd()),
+              Transform.scale(
+                scale: 0.85,
+                alignment: Alignment.centerRight,
+                child: Switch(value: isBlocking, onChanged: (_) => toggleAd()),
+              ),
             ],
           ),
         ),

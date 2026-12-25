@@ -232,10 +232,23 @@ class _CoreContainerState extends ConsumerState<CoreManager>
       return;
     }
     ref.read(coreStatusProvider.notifier).value = CoreStatus.disconnected;
-    if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
-      context.showNotifier(message, level: MessageLevel.error);
-    }
     unawaited(ref.read(coreActionProvider.notifier).restartAfterCrash(message));
+    // Avoid flashing a scary red toast during brief, normal core restarts
+    // (e.g. switching into Windows helper/TUN mode). Only inform the user if
+    // the core is still disconnected after a short grace period.
+    unawaited(
+      Future<void>.delayed(const Duration(milliseconds: 2500), () {
+        if (!mounted) return;
+        if (ref.read(coreStatusProvider) == CoreStatus.connected) return;
+        if (WidgetsBinding.instance.lifecycleState ==
+            AppLifecycleState.resumed) {
+          context.showNotifier(
+            'Переподключение ядра…',
+            level: MessageLevel.warning,
+          );
+        }
+      }),
+    );
     super.onCrash(message);
   }
 
