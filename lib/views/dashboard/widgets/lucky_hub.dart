@@ -8,6 +8,7 @@ import 'package:fl_clash/services/lucky_api.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/ui/ui.dart';
 import 'package:fl_clash/views/lucky_account.dart';
+import 'package:fl_clash/views/lucky_device_limit.dart';
 import 'package:fl_clash/views/lucky_news.dart';
 import 'package:fl_clash/views/lucky_store.dart';
 import 'package:fl_clash/views/lucky_support.dart';
@@ -153,6 +154,11 @@ class _LuckyDashboardHubState extends ConsumerState<LuckyDashboardHub> {
     final subscriptionInfo = ref.watch(
       currentProfileProvider.select((profile) => profile?.subscriptionInfo),
     );
+    final deviceLimitReached = ref.watch(
+      currentProfileProvider.select(
+        (profile) => profile?.headers.deviceLimitReached ?? false,
+      ),
+    );
     final isRunning = ref.watch(isStartProvider);
     final systemProxy = ref.watch(
       networkSettingProvider.select((state) => state.systemProxy),
@@ -189,6 +195,33 @@ class _LuckyDashboardHubState extends ConsumerState<LuckyDashboardHub> {
                       setState(() {
                         _dismissedReleaseTag = releaseTag;
                       });
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                ],
+                if (deviceLimitReached) ...[
+                  _DeviceLimitBanner(
+                    isLoggedIn: snap?.isLoggedIn == true,
+                    onResolve: () {
+                      final sub = snap?.primarySubscription;
+                      if (snap?.isLoggedIn == true && sub != null) {
+                        unawaited(
+                          BaseNavigator.push<bool>(
+                            context,
+                            LuckyDeviceLimitView(
+                              subscription: sub,
+                              userEmail: snap?.user?.email,
+                            ),
+                          ),
+                        );
+                      } else {
+                        unawaited(
+                          BaseNavigator.push(
+                            context,
+                            const LuckyAccountView(autoStartTelegram: true),
+                          ),
+                        );
+                      }
                     },
                   ),
                   const SizedBox(height: 10),
@@ -249,13 +282,24 @@ class _LuckyDashboardHubState extends ConsumerState<LuckyDashboardHub> {
                     if (bonus == null || sub == null) {
                       return const SizedBox.shrink();
                     }
-                    return Padding(
-                      padding: const EdgeInsets.only(top: 10),
-                      child: _AppBonusBanner(
-                        bonus: bonus,
-                        busy: _claimingBonus,
-                        onClaim: () => unawaited(_claimAppBonus(sub)),
-                      ),
+                    return ValueListenableBuilder<int>(
+                      valueListenable:
+                          LuckyApiClient.instance.connectedSecondsNotifier,
+                      builder: (context, _, _) {
+                        final api = LuckyApiClient.instance;
+                        return Padding(
+                          padding: const EdgeInsets.only(top: 10),
+                          child: _AppBonusBanner(
+                            bonus: bonus,
+                            connectedSeconds: api.connectedSecondsFor(bonus),
+                            unlocked: api.isBonusUnlocked(bonus),
+                            progress: api.bonusProgress(bonus),
+                            isVpnRunning: isRunning,
+                            busy: _claimingBonus,
+                            onClaim: () => unawaited(_claimAppBonus(sub)),
+                          ),
+                        );
+                      },
                     );
                   },
                 ),
@@ -840,16 +884,14 @@ class _SubscriptionStatusCard extends StatelessWidget {
   }
 }
 
-class _AppBonusBanner extends StatelessWidget {
-  const _AppBonusBanner({
-    required this.bonus,
-    required this.busy,
-    required this.onClaim,
+class _DeviceLimitBanner extends StatelessWidget {
+  const _DeviceLimitBanner({
+    required this.isLoggedIn,
+    required this.onResolve,
   });
 
-  final LuckyAppBonus bonus;
-  final bool busy;
-  final VoidCallback onClaim;
+  final bool isLoggedIn;
+  final VoidCallback onResolve;
 
   @override
   Widget build(BuildContext context) {
@@ -857,25 +899,29 @@ class _AppBonusBanner extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
-        color: cs.primaryContainer.withValues(alpha: 0.35),
+        color: const Color(0xFFF59E0B).withValues(alpha: 0.14),
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: cs.primary.withValues(alpha: 0.55)),
+        border: Border.all(
+          color: const Color(0xFFF59E0B).withValues(alpha: 0.55),
+        ),
       ),
       child: Row(
         children: [
-          GlyphIcon(AppGlyphs.sparkle, color: cs.primary),
+          const GlyphIcon(AppGlyphs.warning, color: Color(0xFFF59E0B)),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  bonus.title,
+                  'Достигнут лимит устройств',
                   style: AppTextStyle.subheadline.of(context, emphasized: true),
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  bonus.subtitle,
+                  isLoggedIn
+                      ? 'Удалите старое устройство или докупите слот — это работает без VPN'
+                      : 'Войдите в кабинет и удалите старое устройство — вход работает без VPN',
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: AppTextStyle.caption1.of(context).copyWith(
@@ -887,9 +933,138 @@ class _AppBonusBanner extends StatelessWidget {
           ),
           const SizedBox(width: 10),
           FilledButton(
-            onPressed: busy ? null : onClaim,
-            child: Text(busy ? '…' : 'Забрать'),
+            onPressed: onResolve,
+            child: Text(isLoggedIn ? 'Заменить' : 'Войти'),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AppBonusBanner extends StatelessWidget {
+  const _AppBonusBanner({
+    required this.bonus,
+    required this.connectedSeconds,
+    required this.unlocked,
+    required this.progress,
+    required this.isVpnRunning,
+    required this.busy,
+    required this.onClaim,
+  });
+
+  final LuckyAppBonus bonus;
+  final int connectedSeconds;
+  final bool unlocked;
+  final double progress;
+  final bool isVpnRunning;
+  final bool busy;
+  final VoidCallback onClaim;
+
+  String _formatMins(int totalMinutes) {
+    if (totalMinutes >= 60) {
+      final h = totalMinutes ~/ 60;
+      final m = totalMinutes % 60;
+      return m == 0 ? '$h ч' : '$h ч $m мин';
+    }
+    return '$totalMinutes мин';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = context.colorScheme;
+    final currentMins = (connectedSeconds ~/ 60)
+        .clamp(
+          0,
+          bonus.minConnectedMinutes > 0 ? bonus.minConnectedMinutes : 999999,
+        )
+        .toInt();
+    final leftMins = bonus.requiredSeconds > connectedSeconds
+        ? ((bonus.requiredSeconds - connectedSeconds) / 60).ceil()
+        : 0;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: unlocked
+            ? cs.primaryContainer.withValues(alpha: 0.35)
+            : cs.surfaceContainer,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: unlocked
+              ? cs.primary.withValues(alpha: 0.55)
+              : cs.outlineVariant.withValues(alpha: 0.45),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              GlyphIcon(
+                AppGlyphs.sparkle,
+                color: unlocked ? cs.primary : cs.onSurfaceVariant,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      bonus.title,
+                      style: AppTextStyle.subheadline.of(
+                        context,
+                        emphasized: true,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      unlocked
+                          ? bonus.subtitle
+                          : (isVpnRunning
+                              ? 'Идёт подсчёт с VPN · осталось ~$leftMins мин'
+                              : 'Включите VPN в приложении, чтобы открыть подарок'),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTextStyle.caption1.of(context).copyWith(
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              if (unlocked)
+                FilledButton(
+                  onPressed: busy ? null : onClaim,
+                  child: Text(busy ? '…' : 'Забрать'),
+                )
+              else
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: cs.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    '${_formatMins(currentMins)} / ${_formatMins(bonus.minConnectedMinutes)}',
+                    style: AppTextStyle.caption1
+                        .of(context, emphasized: true)
+                        .copyWith(color: cs.onSurfaceVariant),
+                  ),
+                ),
+            ],
+          ),
+          if (!unlocked && bonus.minConnectedMinutes > 0) ...[
+            const SizedBox(height: 10),
+            LuckyGradientBar(
+              value: progress,
+              colors: const [Color(0xFF18B86A), Color(0xFF22D3EE)],
+              height: 6,
+            ),
+          ],
         ],
       ),
     );

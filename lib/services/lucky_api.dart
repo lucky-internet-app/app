@@ -255,12 +255,19 @@ class LuckyAppBonus {
     required this.days,
     required this.title,
     required this.subtitle,
+    this.minConnectedMinutes = 0,
+    this.countFromDrop = false,
   });
 
   final String code;
   final int days;
   final String title;
   final String subtitle;
+  final int minConnectedMinutes;
+  final bool countFromDrop;
+
+  int get requiredSeconds =>
+      minConnectedMinutes > 0 ? minConnectedMinutes * 60 : 0;
 }
 
 class LuckyNewsItem {
@@ -1964,8 +1971,13 @@ class LuckyApiClient {
   static const _seenNewsKey = 'lucky_news_seen_ids';
   static const _dismissedBannerKey = 'lucky_news_dismissed_banner_ids';
   static const _claimedBonusCodesKey = 'lucky_app_bonus_claimed_codes';
+  static const _connectedSecondsKey = 'lucky_connected_seconds_v1';
+  static const _bonusSecondsPrefix = 'lucky_bonus_secs_v1_';
 
   LuckyAppBonus? _configuredAppBonus;
+  bool _connectedSecsLoaded = false;
+  final Map<String, int> _bonusSeconds = {};
+  final ValueNotifier<int> connectedSecondsNotifier = ValueNotifier(0);
   final ValueNotifier<LuckyAppBonus?> appBonusNotifier = ValueNotifier(null);
   final ValueNotifier<List<LuckyNewsItem>> newsNotifier = ValueNotifier(
     const [],
@@ -2198,6 +2210,8 @@ class LuckyApiClient {
           final b = Map<String, dynamic>.from(data['app_bonus'] as Map);
           final code = _str(b['code']);
           final days = _int(b['days']) ?? 3;
+          final minMinutes = _int(b['min_connected_minutes']) ?? 0;
+          final countFromDrop = b['count_from_drop'] == true;
           if (code != null && code.isNotEmpty) {
             _configuredAppBonus = LuckyAppBonus(
               code: code,
@@ -2206,7 +2220,10 @@ class LuckyApiClient {
               subtitle:
                   _str(b['subtitle']) ??
                   'Разовый бонус за установку Lucky Internet',
+              minConnectedMinutes: minMinutes > 0 ? minMinutes : 0,
+              countFromDrop: countFromDrop,
             );
+            await _ensureConnectedSecondsLoaded(bonusCode: code);
           } else {
             _configuredAppBonus = null;
           }
@@ -2252,6 +2269,62 @@ class LuckyApiClient {
     return newsNotifier.value;
   }
 
+  Future<void> _ensureConnectedSecondsLoaded({String? bonusCode}) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (!_connectedSecsLoaded) {
+        _connectedSecsLoaded = true;
+        connectedSecondsNotifier.value =
+            prefs.getInt(_connectedSecondsKey) ?? 0;
+      }
+      if (bonusCode != null &&
+          bonusCode.isNotEmpty &&
+          !_bonusSeconds.containsKey(bonusCode)) {
+        _bonusSeconds[bonusCode] =
+            prefs.getInt('$_bonusSecondsPrefix$bonusCode') ?? 0;
+      }
+    } catch (_) {}
+  }
+
+  int connectedSecondsFor(LuckyAppBonus bonus) {
+    if (bonus.countFromDrop) {
+      return _bonusSeconds[bonus.code] ?? 0;
+    }
+    return connectedSecondsNotifier.value;
+  }
+
+  bool isBonusUnlocked(LuckyAppBonus bonus) {
+    final req = bonus.requiredSeconds;
+    if (req <= 0) return true;
+    return connectedSecondsFor(bonus) >= req;
+  }
+
+  double bonusProgress(LuckyAppBonus bonus) {
+    final req = bonus.requiredSeconds;
+    if (req <= 0) return 1.0;
+    return (connectedSecondsFor(bonus) / req).clamp(0.0, 1.0).toDouble();
+  }
+
+  Future<void> recordConnectedTick(int deltaSeconds) async {
+    if (deltaSeconds <= 0) return;
+    final bonus = _configuredAppBonus;
+    await _ensureConnectedSecondsLoaded(bonusCode: bonus?.code);
+    final nextTotal = connectedSecondsNotifier.value + deltaSeconds;
+    if (bonus != null && bonus.countFromDrop) {
+      final nextBonus = (_bonusSeconds[bonus.code] ?? 0) + deltaSeconds;
+      _bonusSeconds[bonus.code] = nextBonus;
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setInt('$_bonusSecondsPrefix${bonus.code}', nextBonus);
+      } catch (_) {}
+    }
+    connectedSecondsNotifier.value = nextTotal;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt(_connectedSecondsKey, nextTotal);
+    } catch (_) {}
+  }
+
   Future<void> refreshAppBonus() async {
     final bonus = _configuredAppBonus;
     final snap = snapshotNotifier.value;
@@ -2260,6 +2333,7 @@ class LuckyApiClient {
       appBonusNotifier.value = null;
       return;
     }
+    await _ensureConnectedSecondsLoaded(bonusCode: bonus.code);
     final statusLower = (sub.status ?? '').toLowerCase();
     if (statusLower == 'expired' || statusLower == 'disabled') {
       appBonusNotifier.value = null;
@@ -2281,6 +2355,17 @@ class LuckyApiClient {
     final bonus = appBonusNotifier.value ?? _configuredAppBonus;
     if (bonus == null) {
       throw const LuckyApiException('Бонус сейчас недоступен');
+    }
+    await _ensureConnectedSecondsLoaded(bonusCode: bonus.code);
+    if (!isBonusUnlocked(bonus)) {
+      final leftMins =
+          ((bonus.requiredSeconds - connectedSecondsFor(bonus)) / 60)
+              .ceil()
+              .clamp(1, 999999)
+              .toInt();
+      throw LuckyApiException(
+        'Бонус откроется через ~$leftMins мин. работы с включённым VPN',
+      );
     }
     final userId = snapshotNotifier.value?.user?.id ?? '';
     try {

@@ -10,6 +10,7 @@ import 'package:fl_clash/services/lucky_api.dart';
 import 'package:fl_clash/services/lucky_diagnostics.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/ui/ui.dart';
+import 'package:fl_clash/views/lucky_device_limit.dart';
 import 'package:fl_clash/views/lucky_news.dart';
 import 'package:fl_clash/views/lucky_payments.dart';
 import 'package:fl_clash/views/lucky_store.dart';
@@ -485,15 +486,19 @@ class _LuckyAccountViewState extends ConsumerState<LuckyAccountView> {
           break;
         }
       }
+      Profile? syncedProfile;
       if (existing != null) {
         if (!silentIfExists) {
           await _profilesAction.updateProfile(existing, showLoading: true);
-          if (mounted) {
+          syncedProfile = ref.read(profilesProvider).getProfile(existing.id);
+          if (mounted && syncedProfile?.headers.deviceLimitReached != true) {
             context.showNotifier(
               'Подписка «${existing.realLabel}» обновлена',
               level: MessageLevel.success,
             );
           }
+        } else {
+          syncedProfile = existing;
         }
         if (mounted && selectAsCurrent) {
           final hasTemp = ref
@@ -517,6 +522,7 @@ class _LuckyAccountViewState extends ConsumerState<LuckyAccountView> {
           label: sub.title,
           showProfiles: false,
         );
+        syncedProfile = added;
         if (mounted && added != null && selectAsCurrent) {
           if (ref.read(currentProfileIdProvider) != added.id) {
             ref.read(currentProfileIdProvider.notifier).value = added.id;
@@ -525,11 +531,25 @@ class _LuckyAccountViewState extends ConsumerState<LuckyAccountView> {
                 .applyProfile(force: true);
           }
         }
-        if (mounted && added != null) {
+        if (mounted &&
+            added != null &&
+            !added.headers.deviceLimitReached) {
           context.showNotifier(
             'Подписка «${added.realLabel}» добавлена в приложение',
             level: MessageLevel.success,
           );
+        }
+      }
+      if (mounted && syncedProfile?.headers.deviceLimitReached == true) {
+        final resolved = await BaseNavigator.push<bool>(
+          context,
+          LuckyDeviceLimitView(
+            subscription: sub,
+            userEmail: _user?.email,
+          ),
+        );
+        if (resolved == true && mounted) {
+          unawaited(_loadAccount());
         }
       }
     } catch (e) {
@@ -1035,49 +1055,100 @@ class _LuckyAccountViewState extends ConsumerState<LuckyAccountView> {
                 (primary.status ?? '').toLowerCase() == 'expired') {
               return const SizedBox.shrink();
             }
-            return Padding(
-              padding: const EdgeInsets.only(top: 16),
-              child: generateSection(
-                title: 'Бонус за приложение',
-                items: [
-                  _SectionCard(
-                    child: Row(
-                      children: [
-                        GlyphIcon(AppGlyphs.sparkle, color: cs.primary),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                bonus.title,
-                                style: AppTextStyle.subheadline.of(
-                                  context,
-                                  emphasized: true,
+            final isRunning = ref.watch(isStartProvider);
+            return ValueListenableBuilder<int>(
+              valueListenable: _api.connectedSecondsNotifier,
+              builder: (context, _, _) {
+                final unlocked = _api.isBonusUnlocked(bonus);
+                final progress = _api.bonusProgress(bonus);
+                final secs = _api.connectedSecondsFor(bonus);
+                final curMins = (secs ~/ 60)
+                    .clamp(
+                      0,
+                      bonus.minConnectedMinutes > 0
+                          ? bonus.minConnectedMinutes
+                          : 999999,
+                    )
+                    .toInt();
+                final leftMins = bonus.requiredSeconds > secs
+                    ? ((bonus.requiredSeconds - secs) / 60).ceil()
+                    : 0;
+                return Padding(
+                  padding: const EdgeInsets.only(top: 16),
+                  child: generateSection(
+                    title: 'Бонус за приложение',
+                    items: [
+                      _SectionCard(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              children: [
+                                GlyphIcon(
+                                  AppGlyphs.sparkle,
+                                  color: unlocked
+                                      ? cs.primary
+                                      : cs.onSurfaceVariant,
                                 ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                bonus.subtitle,
-                                style: AppTextStyle.footnote
-                                    .of(context)
-                                    .copyWith(color: cs.onSurfaceVariant),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        bonus.title,
+                                        style: AppTextStyle.subheadline.of(
+                                          context,
+                                          emphasized: true,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        unlocked
+                                            ? bonus.subtitle
+                                            : (isRunning
+                                                ? 'С VPN: $curMins / ${bonus.minConnectedMinutes} мин · осталось ~$leftMins мин'
+                                                : 'Включите VPN в приложении — нужно ${bonus.minConnectedMinutes} мин. работы'),
+                                        style: AppTextStyle.footnote
+                                            .of(context)
+                                            .copyWith(
+                                              color: cs.onSurfaceVariant,
+                                            ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                if (unlocked) ...[
+                                  const SizedBox(width: 10),
+                                  FilledButton(
+                                    onPressed: _busy
+                                        ? null
+                                        : () =>
+                                            unawaited(_claimAppBonus(primary)),
+                                    child: const Text('Забрать'),
+                                  ),
+                                ],
+                              ],
+                            ),
+                            if (!unlocked && bonus.minConnectedMinutes > 0) ...[
+                              const SizedBox(height: 10),
+                              LuckyGradientBar(
+                                value: progress,
+                                colors: const [
+                                  Color(0xFF18B86A),
+                                  Color(0xFF22D3EE),
+                                ],
+                                height: 6,
                               ),
                             ],
-                          ),
+                          ],
                         ),
-                        const SizedBox(width: 10),
-                        FilledButton(
-                          onPressed: _busy
-                              ? null
-                              : () => unawaited(_claimAppBonus(primary)),
-                          child: const Text('Забрать'),
-                        ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
-                ],
-              ),
+                );
+              },
             );
           },
         ),

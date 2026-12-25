@@ -13,6 +13,7 @@ import 'package:fl_clash/manager/manager.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/plugins/app.dart';
 import 'package:fl_clash/providers/providers.dart';
+import 'package:fl_clash/services/lucky_api.dart';
 import 'package:fl_clash/services/lucky_selections.dart';
 import 'package:fl_clash/state.dart';
 import 'package:fl_clash/ui/ui.dart';
@@ -65,6 +66,9 @@ class Application extends ConsumerStatefulWidget {
 
 class ApplicationState extends ConsumerState<Application> {
   Timer? _autoUpdateProfilesTaskTimer;
+  Timer? _connectedUsageTimer;
+  int _lastObservedTrafficBytes = -1;
+  int _trafficIdleGraceTicks = 0;
   bool _preHasVpn = false;
   // Windows can only watch SIGINT and SIGHUP.
   final _terminateSignals = system.isDesktop && !system.isWindows
@@ -84,6 +88,7 @@ class ApplicationState extends ConsumerState<Application> {
       unawaited(_ensureLuckyDefaults());
       _scheduleStartupProfileUpdate();
       _autoUpdateProfilesTask();
+      _startConnectedUsageTracker();
       _initLink();
       if (!safeModeBuild) {
         unawaited(app?.initShortcuts());
@@ -217,6 +222,49 @@ class ApplicationState extends ConsumerState<Application> {
     }
   }
 
+  void _startConnectedUsageTracker() {
+    _connectedUsageTimer?.cancel();
+    _connectedUsageTimer = Timer.periodic(
+      const Duration(seconds: 30),
+      (_) {
+        if (!mounted) return;
+        if (!ref.read(isStartProvider)) {
+          _lastObservedTrafficBytes = -1;
+          _trafficIdleGraceTicks = 0;
+          return;
+        }
+        final profile = ref.read(currentProfileProvider);
+        if (profile == null) return;
+        if (ref.read(profilesActionProvider.notifier).isTempTelegramProfile(profile)) {
+          return;
+        }
+        if (!isLuckyManagedProfileUrl(profile.url)) return;
+        if (profile.headers.deviceLimitReached) return;
+
+        final traffic = ref.read(totalTrafficProvider);
+        final totalBytes = traffic.up.toInt() + traffic.down.toInt();
+        var active = false;
+        if (_lastObservedTrafficBytes < 0 || totalBytes < _lastObservedTrafficBytes) {
+          _lastObservedTrafficBytes = totalBytes;
+          if (totalBytes >= 512) {
+            active = true;
+            _trafficIdleGraceTicks = 1;
+          }
+        } else if (totalBytes - _lastObservedTrafficBytes >= 512) {
+          _lastObservedTrafficBytes = totalBytes;
+          active = true;
+          _trafficIdleGraceTicks = 1;
+        } else if (_trafficIdleGraceTicks > 0) {
+          _trafficIdleGraceTicks--;
+          active = true;
+        }
+        if (active) {
+          unawaited(LuckyApiClient.instance.recordConnectedTick(30));
+        }
+      },
+    );
+  }
+
   void _scheduleStartupProfileUpdate() {
     Timer(const Duration(seconds: 6), () async {
       if (!mounted) return;
@@ -315,6 +363,7 @@ class ApplicationState extends ConsumerState<Application> {
   void dispose() {
     linkManager.destroy();
     _autoUpdateProfilesTaskTimer?.cancel();
+    _connectedUsageTimer?.cancel();
     super.dispose();
   }
 }
