@@ -1,8 +1,9 @@
-display_name: FlClashX
+display_name: Lucky Internet
 
 icon: ./assets/images/icon.png
 
 supported_mime_type:
+  - x-scheme-handler/luckyinternet
   - x-scheme-handler/clash
   - x-scheme-handler/clashmeta
   - x-scheme-handler/flclash
@@ -10,18 +11,18 @@ supported_mime_type:
   - x-scheme-handler/clashx
 
 keywords:
-  - FlClashX
-  - Clash
+  - Lucky Internet
+  - VPN
   - Mihomo
   - Proxy
 
-generic_name: FlClashX
+generic_name: Lucky Internet
 
 categories:
   - Network
 
 startup_notify: true
 
-startup_wm_class: com.follow.clashx
+startup_wm_class: com.luckyinternet.vpn
 
 include: []

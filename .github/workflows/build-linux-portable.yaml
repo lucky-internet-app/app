@@ -1,0 +1,152 @@
+name: Build Linux Portable (ALT 8 SP / ALT 9 / Any Linux)
+
+on:
+  workflow_dispatch:
+    inputs:
+      attach_tag:
+        description: "Optional GitHub Release tag (e.g. v1.1.23) to attach the Linux portable archive to"
+        required: false
+        default: ""
+        type: string
+  release:
+    types: [published]
+  push:
+    branches:
+      - 'main'
+    paths:
+      - 'scripts/package_linux_portable.sh'
+      - '.github/workflows/build-linux-portable.yaml'
+      - 'linux/**'
+
+env:
+  FLUTTER_VERSION: '3.50.2'
+  GO_VERSION: '1.27.1'
+
+jobs:
+  build-linux-portable:
+    name: Linux Portable (amd64)
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Linux build & runtime dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            clang cmake ninja-build pkg-config \
+            libgtk-3-dev liblzma-dev libblkid-dev \
+            libayatana-appindicator3-dev libsecret-1-dev \
+            libsqlite3-dev libsqlite3-0 \
+            libegl1-mesa-dev libgles2-mesa-dev libgl1-mesa-dri \
+            patchelf file binutils
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: core/go.sum
+
+      - name: Setup Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: linux-amd64
+          workspaces: |
+            services/helper
+            plugins/rust_api/rust
+          cache-directories: .dart_tool/hooks_runner
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: Install dependencies
+        run: |
+          flutter --version
+          flutter pub get
+
+      - name: Build Flutter Linux release bundle
+        run: |
+          CORE_VER=$(awk '/github.com\/metacubex\/mihomo / {print $2; exit}' core/go.mod || true)
+          APP_VER=$(awk '/^version:/ {sub(/\+.*/, "", $2); print $2; exit}' pubspec.yaml)
+          echo "APP_VERSION=$APP_VER CORE_VERSION=$CORE_VER"
+          APP_ENV=stable flutter build linux --release \
+            --target-platform=linux-x64 \
+            --dart-define="APP_ENV=stable" \
+            --dart-define="APP_VERSION=$APP_VER" \
+            --dart-define="CORE_VERSION=$CORE_VER"
+
+      - name: Package self-contained Linux Portable tar.gz
+        run: |
+          sed -i 's/\r$//' scripts/package_linux_portable.sh
+          chmod +x scripts/package_linux_portable.sh
+          ./scripts/package_linux_portable.sh \
+            build/linux/x64/release/bundle \
+            dist \
+            LuckyInternet-linux-amd64-portable.tar.gz
+          cd dist
+          sha256sum LuckyInternet-linux-amd64-portable.tar.gz > LuckyInternet-linux-amd64-portable.tar.gz.sha256
+
+      - name: Smoke test inside glibc 2.27 container (ALT p9 / Ubuntu 18.04)
+        run: |
+          IMG="alt:p9"
+          if ! docker pull "$IMG" >/dev/null 2>&1; then
+            IMG="ubuntu:18.04"
+            docker pull "$IMG"
+          fi
+          echo "Testing inside $IMG..."
+          docker run --rm -v "$PWD/dist:/dist:ro" "$IMG" sh -exc '
+            ldd --version | head -n 1
+            mkdir -p /tmp/test && tar -xzf /dist/LuckyInternet-linux-amd64-portable.tar.gz -C /tmp/test
+            cd /tmp/test/LuckyInternet-portable
+            ls -la runtime/bin/
+            ./runtime/bin/FlClashCore -v
+            # Verify LuckyInternet loads via bundled glibc 2.39 without missing GLIBC symbols
+            # (expected to fail only on missing DISPLAY in headless container).
+            OUT=$(./lucky-internet 2>&1 || true)
+            echo "$OUT"
+            if echo "$OUT" | grep -qiE "GLIBC_|version .* not found|cannot open shared object"; then
+              echo "FATAL: Dynamic loader or GLIBC error detected!" >&2
+              exit 1
+            fi
+          '
+
+      - name: Upload Linux Portable artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: artifact-linux-portable-amd64
+          path: ./dist
+          overwrite: true
+
+      - name: Attach to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_TAG: ${{ inputs.attach_tag }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          TAG="${INPUT_TAG:-$RELEASE_TAG}"
+          if [ -z "$TAG" ]; then
+            TAG=$(gh release list --limit 1 --json tagName --jq '.[0].tagName' || true)
+          fi
+          if [ -z "$TAG" ]; then
+            echo "No target release tag found; skipping release upload."
+            exit 0
+          fi
+          echo "Waiting for release $TAG..."
+          for i in $(seq 1 30); do
+            if gh release view "$TAG" >/dev/null 2>&1; then
+              gh release upload "$TAG" \
+                dist/LuckyInternet-linux-amd64-portable.tar.gz \
+                dist/LuckyInternet-linux-amd64-portable.tar.gz.sha256 \
+                --clobber
+              echo "Attached Linux portable archive to release $TAG!"
+              exit 0
+            fi
+            sleep 20
+          done
+          echo "::warning::Release $TAG not found yet; artifact is still available in Actions."

@@ -4,14 +4,14 @@ project(runner LANGUAGES CXX)
 
 # The name of the executable created for the application. Change this to change
 # the on-disk name of your application.
-set(BINARY_NAME "FlClashX")
+set(BINARY_NAME "LuckyInternet")
 # The unique GTK application identifier for this application. See:
 # https://wiki.gnome.org/HowDoI/ChooseApplicationID
-set(APPLICATION_ID "com.follow.clashx")
+set(APPLICATION_ID "com.luckyinternet.vpn")
 # setup.dart sets this for a pre-release, which then has data and an instance
 # of its own.
 if("$ENV{FLCLASHX_CHANNEL}" STREQUAL "pre")
-  set(APPLICATION_ID "com.follow.clashx.pre")
+  set(APPLICATION_ID "com.luckyinternet.vpn.pre")
 endif()
 
 # Explicitly opt in to modern CMake behaviors to avoid warnings with recent
