@@ -105,12 +105,15 @@ jobs:
             mkdir -p /tmp/test && tar -xzf /dist/LuckyInternet-linux-amd64-portable.tar.gz -C /tmp/test
             cd /tmp/test/LuckyInternet-portable
             ls -la runtime/bin/
-            ./runtime/bin/FlClashCore -v
-            # Verify LuckyInternet loads via bundled glibc 2.39 without missing GLIBC symbols
-            # (expected to fail only on missing DISPLAY in headless container).
-            OUT=$(./lucky-internet 2>&1 || true)
-            echo "$OUT"
-            if echo "$OUT" | grep -qiE "GLIBC_|version .* not found|cannot open shared object"; then
+            # FlClashCore expects socket path as arg1; running with 0 args prints "Arguments error" immediately.
+            CORE_OUT=$(./runtime/bin/FlClashCore 2>&1 || true)
+            echo "FlClashCore check: $CORE_OUT"
+            echo "$CORE_OUT" | grep -q "Arguments error"
+            # Verify LuckyInternet loads via bundled glibc without missing GLIBC/shared-object errors
+            # (expected to stop only on missing DISPLAY in headless container).
+            OUT=$(timeout 8 ./lucky-internet 2>&1 || true)
+            echo "LuckyInternet headless check: $OUT"
+            if echo "$OUT" | grep -qiE "GLIBC_|version .* not found|cannot open shared object|Exec format error"; then
               echo "FATAL: Dynamic loader or GLIBC error detected!" >&2
               exit 1
             fi
