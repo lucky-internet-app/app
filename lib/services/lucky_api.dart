@@ -93,6 +93,7 @@ class LuckySubscription {
     required this.title,
     this.tariffId,
     this.status,
+    this.kind,
     this.subscriptionUrl,
     this.expiresAt,
     this.daysLeft,
@@ -101,12 +102,17 @@ class LuckySubscription {
     this.extraDevices,
     this.trafficUsed,
     this.trafficLimit,
+    this.autorenewEnabled = false,
+    this.autorenewPeriodId,
+    this.externalRenewalStatus,
+    this.tariffBlocked = false,
   });
 
   final String id;
   final String title;
   final int? tariffId;
   final String? status;
+  final String? kind;
   final String? subscriptionUrl;
   final String? expiresAt;
   final int? daysLeft;
@@ -115,11 +121,19 @@ class LuckySubscription {
   final int? extraDevices;
   final String? trafficUsed;
   final String? trafficLimit;
+  final bool autorenewEnabled;
+  final int? autorenewPeriodId;
+  final String? externalRenewalStatus;
+  final bool tariffBlocked;
+
+  bool get hasExternalActiveRenewal =>
+      (externalRenewalStatus ?? '').toLowerCase() == 'active';
 
   LuckySubscription copyWith({
     String? title,
     int? tariffId,
     String? status,
+    String? kind,
     String? subscriptionUrl,
     String? expiresAt,
     int? daysLeft,
@@ -128,12 +142,17 @@ class LuckySubscription {
     int? extraDevices,
     String? trafficUsed,
     String? trafficLimit,
+    bool? autorenewEnabled,
+    int? autorenewPeriodId,
+    String? externalRenewalStatus,
+    bool? tariffBlocked,
   }) {
     return LuckySubscription(
       id: id,
       title: title ?? this.title,
       tariffId: tariffId ?? this.tariffId,
       status: status ?? this.status,
+      kind: kind ?? this.kind,
       subscriptionUrl: subscriptionUrl ?? this.subscriptionUrl,
       expiresAt: expiresAt ?? this.expiresAt,
       daysLeft: daysLeft ?? this.daysLeft,
@@ -142,6 +161,11 @@ class LuckySubscription {
       extraDevices: extraDevices ?? this.extraDevices,
       trafficUsed: trafficUsed ?? this.trafficUsed,
       trafficLimit: trafficLimit ?? this.trafficLimit,
+      autorenewEnabled: autorenewEnabled ?? this.autorenewEnabled,
+      autorenewPeriodId: autorenewPeriodId ?? this.autorenewPeriodId,
+      externalRenewalStatus:
+          externalRenewalStatus ?? this.externalRenewalStatus,
+      tariffBlocked: tariffBlocked ?? this.tariffBlocked,
     );
   }
 }
@@ -646,6 +670,125 @@ class LuckyTopupOptions {
   final List<LuckyTopupMethod> methods;
 }
 
+class LuckySavedCard {
+  const LuckySavedCard({
+    required this.id,
+    required this.provider,
+    required this.title,
+  });
+
+  final int id;
+  final String provider;
+  final String title;
+}
+
+class LuckyPaymentPurchase {
+  const LuckyPaymentPurchase({
+    required this.kind,
+    this.tariff,
+    this.days,
+    this.months,
+    this.label,
+    this.extraDevices = 0,
+  });
+
+  final String kind;
+  final String? tariff;
+  final int? days;
+  final int? months;
+  final String? label;
+  final int extraDevices;
+
+  String displayTitle() {
+    final k = kind.toLowerCase();
+    if (k == 'topup' || k == 'balance_topup') {
+      return 'Пополнение баланса';
+    }
+    if (k == 'gift') {
+      return tariff != null ? 'Подарок · $tariff' : 'Подарочная подписка';
+    }
+    if (k == 'addon' || k == 'devices' || k == 'extra_devices') {
+      if (label != null && label!.isNotEmpty) return label!;
+      if (extraDevices > 0) return 'Доп. устройства (+$extraDevices)';
+      return 'Дополнение к подписке';
+    }
+    final prefix = switch (k) {
+      'renew' || 'renewal' => 'Продление',
+      'new' || 'subscription' || 'purchase' => 'Подписка',
+      'upgrade' => 'Смена тарифа',
+      _ => label != null && label!.isNotEmpty ? label! : 'Оплата',
+    };
+    final parts = <String>[
+      prefix,
+      if (tariff != null && tariff!.isNotEmpty) tariff!,
+      if (months != null && months! > 0) '$months мес.'
+      else if (days != null && days! > 0) '$days дн.',
+    ];
+    return parts.join(' · ');
+  }
+}
+
+class LuckyPaymentItem {
+  const LuckyPaymentItem({
+    required this.id,
+    required this.status,
+    required this.amount,
+    this.refunded,
+    this.bonus,
+    required this.method,
+    this.autorenew = false,
+    this.purchase,
+    required this.createdAt,
+    this.paidAt,
+    this.payUrl,
+  });
+
+  final String id;
+  final String status;
+  final LuckyMoney amount;
+  final LuckyMoney? refunded;
+  final LuckyMoney? bonus;
+  final String method;
+  final bool autorenew;
+  final LuckyPaymentPurchase? purchase;
+  final String createdAt;
+  final String? paidAt;
+  final String? payUrl;
+}
+
+class LuckyPaymentBonus {
+  const LuckyPaymentBonus({
+    required this.kind,
+    required this.amount,
+    required this.createdAt,
+  });
+
+  final String kind;
+  final LuckyMoney amount;
+  final String createdAt;
+
+  String displayTitle() {
+    return switch (kind.toLowerCase()) {
+      'email_bonus' => 'Бонус за подтверждение почты',
+      'channel_bonus' => 'Бонус за подписку на канал',
+      'telegram_bonus' => 'Бонус за привязку Telegram',
+      _ => 'Бонусное начисление',
+    };
+  }
+}
+
+class LuckyPaymentsPage {
+  const LuckyPaymentsPage({
+    this.items = const [],
+    this.bonuses = const [],
+    this.nextCursor,
+  });
+
+  final List<LuckyPaymentItem> items;
+  final List<LuckyPaymentBonus> bonuses;
+  final String? nextCursor;
+}
+
 class LuckyApiClient {
   LuckyApiClient._internal()
     : _dio = Dio(
@@ -1062,13 +1205,141 @@ class LuckyApiClient {
     if (fallback == null) return parsed;
     return fallback.copyWith(
       title: parsed.title,
+      tariffId: parsed.tariffId ?? fallback.tariffId,
       status: parsed.status ?? fallback.status,
+      kind: parsed.kind ?? fallback.kind,
       subscriptionUrl: parsed.subscriptionUrl ?? fallback.subscriptionUrl,
       expiresAt: parsed.expiresAt ?? fallback.expiresAt,
+      daysLeft: parsed.daysLeft ?? fallback.daysLeft,
       devicesUsed: parsed.devicesUsed ?? fallback.devicesUsed,
       devicesLimit: parsed.devicesLimit ?? fallback.devicesLimit,
+      extraDevices: parsed.extraDevices ?? fallback.extraDevices,
       trafficUsed: parsed.trafficUsed ?? fallback.trafficUsed,
       trafficLimit: parsed.trafficLimit ?? fallback.trafficLimit,
+      autorenewEnabled: parsed.autorenewEnabled,
+      autorenewPeriodId: parsed.autorenewPeriodId ?? fallback.autorenewPeriodId,
+      externalRenewalStatus:
+          parsed.externalRenewalStatus ?? fallback.externalRenewalStatus,
+      tariffBlocked: parsed.tariffBlocked,
+    );
+  }
+
+  Future<void> setSubscriptionAutorenew(
+    String subscriptionId, {
+    required bool enabled,
+    int? periodId,
+  }) async {
+    await _request(
+      'PUT',
+      '/api/client/subscriptions/$subscriptionId/autorenew',
+      data: {
+        'enabled': enabled,
+        if (periodId != null) 'period_id': periodId,
+      },
+    );
+  }
+
+  Future<List<LuckySavedCard>> getSavedPaymentMethods() async {
+    final data = await _request('GET', '/api/client/payment-methods');
+    final rawList = switch (data) {
+      Map map when map['items'] is List => map['items'] as List,
+      List list => list,
+      _ => const <dynamic>[],
+    };
+    final result = <LuckySavedCard>[];
+    for (final item in rawList) {
+      if (item is! Map) continue;
+      final m = Map<String, dynamic>.from(item);
+      final id = _int(m['id']);
+      if (id == null) continue;
+      final provider = _str(m['provider']) ?? '';
+      final title = _str(m['title']) ?? (provider.isNotEmpty ? provider : 'Карта');
+      result.add(LuckySavedCard(id: id, provider: provider, title: title));
+    }
+    return result;
+  }
+
+  Future<void> unlinkPaymentMethod(int id) async {
+    try {
+      await _request('DELETE', '/api/client/payment-methods/$id');
+    } on LuckyApiException catch (e) {
+      if (e.statusCode == 404) return;
+      rethrow;
+    }
+  }
+
+  Future<LuckyPaymentsPage> getPayments({
+    String? before,
+    int limit = 20,
+  }) async {
+    final query = before != null && before.isNotEmpty
+        ? '?limit=$limit&before=${Uri.encodeQueryComponent(before)}'
+        : '?limit=$limit';
+    final data = await _request('GET', '/api/client/payments$query');
+    if (data is! Map) return const LuckyPaymentsPage();
+    final map = Map<String, dynamic>.from(data);
+
+    final items = <LuckyPaymentItem>[];
+    final rawItems = map['items'];
+    if (rawItems is List) {
+      for (final raw in rawItems) {
+        if (raw is! Map) continue;
+        final m = Map<String, dynamic>.from(raw);
+        final id = _str(m['id']) ?? '';
+        final amount = LuckyMoney.fromJson(m['amount']);
+        if (id.isEmpty || amount == null) continue;
+        LuckyPaymentPurchase? purchase;
+        if (m['purchase'] is Map) {
+          final p = Map<String, dynamic>.from(m['purchase'] as Map);
+          purchase = LuckyPaymentPurchase(
+            kind: _str(p['kind']) ?? '',
+            tariff: _str(p['tariff']),
+            days: _int(p['days']),
+            months: _int(p['months']),
+            label: _str(p['label']),
+            extraDevices: _int(p['extra_devices']) ?? 0,
+          );
+        }
+        items.add(
+          LuckyPaymentItem(
+            id: id,
+            status: _str(m['status']) ?? 'pending',
+            amount: amount,
+            refunded: LuckyMoney.fromJson(m['refunded']),
+            bonus: LuckyMoney.fromJson(m['bonus']),
+            method: _str(m['method']) ?? 'Оплата',
+            autorenew: m['autorenew'] == true,
+            purchase: purchase,
+            createdAt: _str(m['created_at']) ?? '',
+            paidAt: _str(m['paid_at']),
+            payUrl: _str(m['pay_url']),
+          ),
+        );
+      }
+    }
+
+    final bonuses = <LuckyPaymentBonus>[];
+    final rawBonuses = map['bonuses'];
+    if (rawBonuses is List) {
+      for (final raw in rawBonuses) {
+        if (raw is! Map) continue;
+        final m = Map<String, dynamic>.from(raw);
+        final amount = LuckyMoney.fromJson(m['amount']);
+        if (amount == null) continue;
+        bonuses.add(
+          LuckyPaymentBonus(
+            kind: _str(m['kind']) ?? '',
+            amount: amount,
+            createdAt: _str(m['created_at']) ?? '',
+          ),
+        );
+      }
+    }
+
+    return LuckyPaymentsPage(
+      items: items,
+      bonuses: bonuses,
+      nextCursor: _str(map['next']),
     );
   }
 
@@ -2087,11 +2358,18 @@ class LuckyApiClient {
         _str(map['title']) ??
         _str(root?['tariff_name']) ??
         'Lucky Internet';
+    final autorenewMap = map['autorenew'] is Map
+        ? Map<String, dynamic>.from(map['autorenew'] as Map)
+        : null;
+    final renewalMap = root?['renewal'] is Map
+        ? Map<String, dynamic>.from(root!['renewal'] as Map)
+        : null;
     return LuckySubscription(
       id: id,
       title: title,
       tariffId: _int(map['tariff_id']) ?? _int(tariff?['id']),
       status: _str(root?['status']) ?? _str(map['status']),
+      kind: _str(map['kind']),
       subscriptionUrl: url,
       expiresAt:
           _str(mirror?['expire_at']) ??
@@ -2120,6 +2398,10 @@ class LuckyApiClient {
           _str(mirror?['traffic_limit_bytes']) ??
           _str(map['traffic_limit']) ??
           _str(root?['traffic_limit']),
+      autorenewEnabled: autorenewMap?['enabled'] == true,
+      autorenewPeriodId: _int(autorenewMap?['period_id']),
+      externalRenewalStatus: _str(renewalMap?['status']),
+      tariffBlocked: root?['tariff_blocked'] == true,
     );
   }
 

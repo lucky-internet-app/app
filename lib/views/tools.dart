@@ -26,6 +26,7 @@ import 'developer.dart';
 import 'disclaimer.dart';
 import 'lucky_account.dart';
 import 'lucky_news.dart';
+import 'lucky_payments.dart';
 import 'lucky_store.dart';
 import 'lucky_support.dart';
 import 'lucky_topup.dart';
@@ -45,6 +46,19 @@ class _ToolViewState extends ConsumerState<ToolsView> {
       items: [
         const _InfoItem(),
         if (!simple) const _DisclaimerItem(),
+      ],
+    );
+  }
+
+  Widget _getQuickStartupSection() {
+    return generateSection(
+      title: 'Автозапуск и подключение',
+      items: [
+        if (system.isDesktop) ...const [
+          _QuickAutoLaunchItem(),
+          _QuickSilentLaunchItem(),
+        ],
+        const _QuickAutoRunItem(),
       ],
     );
   }
@@ -73,12 +87,14 @@ class _ToolViewState extends ConsumerState<ToolsView> {
           _LuckyAccountItem(),
           _LuckyStoreItem(),
           _LuckyTopupItem(),
+          _LuckyPaymentsItem(),
           _LuckyReferralItem(),
           _LuckyNewsItem(),
           _LuckySupportItem(),
           _LuckyDiagnosticsItem(),
         ],
       ),
+      _getQuickStartupSection(),
       _getSettingList(simple: simple),
       _getOtherList(simple: simple),
     ];
@@ -589,6 +605,108 @@ class _LuckyDiagnosticsItem extends ConsumerWidget {
       subtitle: const Text('Создать обращение с данными устройства и сети'),
       trailing: const GlyphIcon(AppGlyphs.chevronForward),
       onTap: () => unawaited(copyDiagnosticsAndOpenSupport(context, ref)),
+    );
+  }
+}
+
+class _LuckyPaymentsItem extends StatelessWidget {
+  const _LuckyPaymentsItem();
+
+  @override
+  Widget build(BuildContext context) {
+    final api = LuckyApiClient.instance;
+    return ValueListenableBuilder<LuckyAccountSnapshot?>(
+      valueListenable: api.snapshotNotifier,
+      builder: (context, snap, _) {
+        final loggedIn = snap?.isLoggedIn == true;
+        return ListItem(
+          leading: const GlyphIcon(AppGlyphs.clock),
+          title: const Text('Оплаты и карты'),
+          subtitle: Text(
+            loggedIn
+                ? 'История платежей и привязанные способы оплаты'
+                : 'Войдите, чтобы посмотреть историю оплат и карты',
+          ),
+          trailing: const GlyphIcon(AppGlyphs.chevronForward),
+          onTap: () {
+            if (loggedIn) {
+              unawaited(
+                BaseNavigator.push(context, const LuckyPaymentsView()),
+              );
+            } else {
+              unawaited(
+                BaseNavigator.push(context, const LuckyAccountView()),
+              );
+            }
+          },
+        );
+      },
+    );
+  }
+}
+
+class _QuickAutoLaunchItem extends ConsumerWidget {
+  const _QuickAutoLaunchItem();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final enabled = ref.watch(
+      appSettingProvider.select((state) => state.autoLaunch),
+    );
+    return ListItem.toggle(
+      leading: const GlyphIcon(AppGlyphs.bolt),
+      title: const Text('Запускать при старте системы'),
+      subtitle: const Text('Автоматически открывать Lucky Internet после входа'),
+      value: enabled,
+      onChanged: (value) {
+        ref
+            .read(appSettingProvider.notifier)
+            .update((state) => state.copyWith(autoLaunch: value));
+      },
+    );
+  }
+}
+
+class _QuickSilentLaunchItem extends ConsumerWidget {
+  const _QuickSilentLaunchItem();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final enabled = ref.watch(
+      appSettingProvider.select((state) => state.silentLaunch),
+    );
+    return ListItem.toggle(
+      leading: const GlyphIcon(AppGlyphs.eyeOff),
+      title: const Text('Запускать свёрнутым в трей'),
+      subtitle: const Text('Не показывать окно приложения при автозапуске'),
+      value: enabled,
+      onChanged: (value) {
+        ref
+            .read(appSettingProvider.notifier)
+            .update((state) => state.copyWith(silentLaunch: value));
+      },
+    );
+  }
+}
+
+class _QuickAutoRunItem extends ConsumerWidget {
+  const _QuickAutoRunItem();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final enabled = ref.watch(
+      appSettingProvider.select((state) => state.autoRun),
+    );
+    return ListItem.toggle(
+      leading: const GlyphIcon(AppGlyphs.vpn),
+      title: const Text('Автоподключение VPN'),
+      subtitle: const Text('Включать VPN сразу при запуске приложения'),
+      value: enabled,
+      onChanged: (value) {
+        ref
+            .read(appSettingProvider.notifier)
+            .update((state) => state.copyWith(autoRun: value));
+      },
     );
   }
 }

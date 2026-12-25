@@ -11,6 +11,7 @@ import 'package:fl_clash/services/lucky_diagnostics.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/ui/ui.dart';
 import 'package:fl_clash/views/lucky_news.dart';
+import 'package:fl_clash/views/lucky_payments.dart';
 import 'package:fl_clash/views/lucky_store.dart';
 import 'package:fl_clash/views/lucky_support.dart';
 import 'package:fl_clash/views/lucky_topup.dart';
@@ -48,6 +49,7 @@ class _LuckyAccountViewState extends ConsumerState<LuckyAccountView> {
   LuckyReferralInfo? _referral;
   final Map<String, List<LuckyDevice>> _devicesBySub = {};
   final Set<String> _expandedDeviceSubs = {};
+  final Set<String> _togglingAutorenewSubs = {};
 
   late final ProfilesAction _profilesAction;
   late final void Function(bool) _setTunEnabled;
@@ -622,6 +624,66 @@ class _LuckyAccountViewState extends ConsumerState<LuckyAccountView> {
     }
   }
 
+  Future<void> _openPayments() async {
+    await BaseNavigator.push(context, const LuckyPaymentsView());
+    if (mounted) {
+      unawaited(_loadAccount());
+    }
+  }
+
+  Future<void> _toggleAutorenew(LuckySubscription sub, bool enabled) async {
+    if (_togglingAutorenewSubs.contains(sub.id)) return;
+    final previous = _subscriptions;
+    setState(() {
+      _togglingAutorenewSubs.add(sub.id);
+      _subscriptions = _subscriptions
+          .map(
+            (s) => s.id == sub.id ? s.copyWith(autorenewEnabled: enabled) : s,
+          )
+          .toList();
+    });
+    try {
+      await _api.setSubscriptionAutorenew(
+        sub.id,
+        enabled: enabled,
+        periodId: sub.autorenewPeriodId,
+      );
+      LuckySubscription? updated;
+      try {
+        updated = await _api.getSubscriptionDetail(sub.id, fallback: sub);
+      } catch (_) {}
+      if (!mounted) return;
+      if (updated != null) {
+        final refreshed = updated;
+        setState(() {
+          _subscriptions = _subscriptions
+              .map((s) => s.id == sub.id ? refreshed : s)
+              .toList();
+        });
+      }
+      _api.updateSnapshot(
+        LuckyAccountSnapshot(
+          user: _user,
+          subscriptions: _subscriptions,
+          trial: _trial,
+          referral: _referral,
+        ),
+      );
+      context.showNotifier(
+        enabled ? 'Автопродление включено' : 'Автопродление выключено',
+        level: MessageLevel.success,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _subscriptions = previous);
+      context.showNotifier(e.toString(), level: MessageLevel.error);
+    } finally {
+      if (mounted) {
+        setState(() => _togglingAutorenewSubs.remove(sub.id));
+      }
+    }
+  }
+
   Future<void> _openStore({
     int? subscriptionId,
     String? title,
@@ -948,6 +1010,15 @@ class _LuckyAccountViewState extends ConsumerState<LuckyAccountView> {
               trailing: const GlyphIcon(AppGlyphs.chevronForward),
               onTap: _busy ? null : () => unawaited(_openTopup()),
             ),
+            ListItem(
+              leading: const GlyphIcon(AppGlyphs.clock),
+              title: const Text('Оплаты и карты'),
+              subtitle: const Text(
+                'История платежей и привязанные способы оплаты',
+              ),
+              trailing: const GlyphIcon(AppGlyphs.chevronForward),
+              onTap: _busy ? null : () => unawaited(_openPayments()),
+            ),
           ],
         ),
         ValueListenableBuilder<LuckyAppBonus?>(
@@ -1174,6 +1245,97 @@ class _LuckyAccountViewState extends ConsumerState<LuckyAccountView> {
                                 ),
                           child: const Text('Докупить устройства'),
                         ),
+                        if ((sub.kind ?? '').toLowerCase() != 'trial' &&
+                            !sub.tariffBlocked) ...[
+                          const SizedBox(height: 12),
+                          Divider(
+                            height: 1,
+                            color: cs.outlineVariant.withValues(alpha: 0.4),
+                          ),
+                          const SizedBox(height: 10),
+                          if (sub.hasExternalActiveRenewal)
+                            Row(
+                              children: [
+                                GlyphIcon(
+                                  AppGlyphs.sync,
+                                  size: 18,
+                                  color: cs.primary,
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'Автопродление активно',
+                                        style: AppTextStyle.subheadline.of(
+                                          context,
+                                          emphasized: true,
+                                        ),
+                                      ),
+                                      Text(
+                                        'Управляется через платёжный сервис',
+                                        style: AppTextStyle.caption1
+                                            .of(context)
+                                            .copyWith(
+                                              color: cs.onSurfaceVariant,
+                                            ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            )
+                          else
+                            Row(
+                              children: [
+                                GlyphIcon(
+                                  AppGlyphs.sync,
+                                  size: 18,
+                                  color: sub.autorenewEnabled
+                                      ? cs.primary
+                                      : cs.onSurfaceVariant,
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'Автопродление',
+                                        style: AppTextStyle.subheadline.of(
+                                          context,
+                                          emphasized: true,
+                                        ),
+                                      ),
+                                      Text(
+                                        sub.autorenewEnabled
+                                            ? 'Спишется с баланса или привязанной карты'
+                                            : 'Подписка не продлится автоматически',
+                                        style: AppTextStyle.caption1
+                                            .of(context)
+                                            .copyWith(
+                                              color: cs.onSurfaceVariant,
+                                            ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                CommonSwitch(
+                                  value: sub.autorenewEnabled,
+                                  onChanged:
+                                      _togglingAutorenewSubs.contains(sub.id)
+                                      ? null
+                                      : (value) => unawaited(
+                                          _toggleAutorenew(sub, value),
+                                        ),
+                                ),
+                              ],
+                            ),
+                        ],
                       ],
                     ],
                   ),
