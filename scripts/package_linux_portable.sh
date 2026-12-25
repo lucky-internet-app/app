@@ -2,8 +2,8 @@
 set -euo pipefail
 
 # Packages a Flutter Linux release bundle into a self-contained portable tar.gz
-# using sharun + lib4bin so it runs on older enterprise distros (e.g. ALT 8 SP /
-# ALT 9 with glibc 2.27) without FUSE, root, or system package installation.
+# using sharun + lib4bin so it runs on older enterprise distros (e.g. ALT 8 SP
+# cliff/c9f, ALT 9 p9 with glibc 2.27, and modern Linux) without FUSE or root.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BUNDLE_DIR="${1:-$ROOT_DIR/build/linux/x64/release/bundle}"

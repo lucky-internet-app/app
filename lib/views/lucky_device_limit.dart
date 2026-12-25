@@ -148,7 +148,7 @@ class _LuckyDeviceLimitViewState extends ConsumerState<LuckyDeviceLimitView> {
         currentTitle: widget.subscription.title,
         userEmail: widget.userEmail,
         currentSubscription: widget.subscription,
-        addonsOnly: true,
+        initialAddonsMode: true,
       ),
     );
     if (purchased == true && mounted) {
